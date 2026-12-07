@@ -14,6 +14,7 @@
 #include "llvm/TableGen/FeatureGuardParser.h"
 #include "llvm/TableGen/GuardedIntrinsic.h"
 #include "llvm/TableGen/Record.h"
+#include "llvm/TableGen/StringToOffsetTable.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <map>
 #include <string>
@@ -83,12 +84,14 @@ parseImpliedFeatures(StringRef FeatureString,
 // sme}; the second has a clause requiring {sme}.
 // The generated guard table refers to these clauses by offset and count.
 struct GuardEntry {
-  std::string RawGuardString;
-  std::string Predicate;
-  std::string RawImpliedFeatures;
+  StringRef Name;
+  StringRef RawGuardString;
+  StringRef Predicate;
   FeatureGuardAlternatives ParsedGuardClauses;
   RequiredFeatureSet ParsedImpliedFeatures;
 };
+
+using GuardKey = std::tuple<StringRef, StringRef, StringRef, StringRef>;
 
 // One TargetGuard variant of an intrinsic.
 struct VariantEntry {
@@ -102,30 +105,29 @@ struct VariantEntry {
 // Add a check for one TargetGuard variant. For overloaded variants, record the
 // overload types; otherwise the check applies to all types. Reuse
 // existing guards, parsing each new guard expression once.
-static void addVariant(
-    std::vector<VariantEntry> &Entries, const Record *Intrinsic,
-    const Record *Guard, const ListInit *Overload,
-    const std::map<std::string, std::string> &Features, StringRef Prefix,
-    std::map<std::tuple<std::string, std::string, std::string>, GuardEntry>
-        &GuardsByKey,
-    std::vector<const GuardEntry *> &GuardsInOrder) {
+static void addVariant(std::vector<VariantEntry> &Entries,
+                       const Record *Intrinsic, const Record *Guard,
+                       const ListInit *Overload,
+                       const std::map<std::string, std::string> &Features,
+                       StringRef Prefix,
+                       std::map<GuardKey, GuardEntry> &GuardsByKey,
+                       std::vector<const GuardEntry *> &GuardsInOrder) {
   auto GuardRecords = Guard->getValueAsListOfDefs("Guards");
   if (GuardRecords.empty())
     PrintFatalError(Guard, "intrinsic variant must have at least one guard");
 
-  // Keep guards with different predicates or implied features distinct.
   VariantEntry Entry;
   for (const Record *GuardRecord : GuardRecords) {
+    StringRef Name = GuardRecord->getValueAsString("Name");
     StringRef RawGuardString = GuardRecord->getValueAsString("Features");
-    std::string Predicate = GuardRecord->getValueAsString("Predicate").str();
-    std::string ImpliedFeatures =
-        GuardRecord->getValueAsString("ImpliedFeatures").str();
-    auto Key =
-        std::make_tuple(RawGuardString.str(), Predicate, ImpliedFeatures);
-    auto [It, Inserted] = GuardsByKey.try_emplace(std::move(Key));
+    StringRef Predicate = GuardRecord->getValueAsString("Predicate");
+    StringRef ImpliedFeatures =
+        GuardRecord->getValueAsString("ImpliedFeatures");
+    auto [It, Inserted] = GuardsByKey.try_emplace(
+        GuardKey(Name, RawGuardString, Predicate, ImpliedFeatures));
     if (Inserted) {
       It->second = {
-          RawGuardString.str(), std::move(Predicate), ImpliedFeatures,
+          Name, RawGuardString, Predicate,
           parseGuard(RawGuardString, Features, GuardRecord, Prefix),
           parseImpliedFeatures(ImpliedFeatures, Features, GuardRecord, Prefix)};
       GuardsInOrder.push_back(&It->second);
@@ -170,8 +172,7 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
   }
 
   // Map nodes keep GuardEntry pointers stable as new guards are inserted.
-  std::map<std::tuple<std::string, std::string, std::string>, GuardEntry>
-      GuardsByKey;
+  std::map<GuardKey, GuardEntry> GuardsByKey;
   std::vector<const GuardEntry *> GuardsInOrder;
   std::map<std::string, std::vector<VariantEntry>> Intrinsics;
   for (const Record *Intrinsic :
@@ -243,7 +244,7 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
   OS << "};\n\n";
 
   // Keep predicate cases and implied feature bitsets at matching indices.
-  std::map<std::pair<std::string, RequiredFeatureSet>, unsigned> CheckIndices;
+  std::map<std::pair<StringRef, RequiredFeatureSet>, unsigned> CheckIndices;
   std::vector<const GuardEntry *> ChecksInOrder;
   for (const GuardEntry *G : GuardsInOrder) {
     auto [It, Inserted] = CheckIndices.try_emplace(
@@ -264,14 +265,22 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
   }
   if (ChecksInOrder.empty())
     OS << "  {},\n";
-  OS << "};\n\nstatic constexpr IntrinsicFeatureGuard " << Namespace
+  OS << "};\n";
+
+  StringToOffsetTable GuardNames;
+  for (const GuardEntry *G : GuardsInOrder)
+    GuardNames.GetOrAddStringOffset(G->Name);
+  GuardNames.EmitStringTableDef(OS, Namespace + "IntrinsicGuardNames");
+
+  OS << "\nstatic constexpr IntrinsicFeatureGuard " << Namespace
      << "IntrinsicFeatureGuards[] = {\n";
   unsigned FirstClauseIndex = 0;
   for (const GuardEntry *G : GuardsInOrder) {
     unsigned Index =
         CheckIndices.at(std::make_pair(G->Predicate, G->ParsedImpliedFeatures));
     OS << "  {" << FirstClauseIndex << ", " << G->ParsedGuardClauses.size()
-       << ", \"" << G->RawGuardString << "\", " << Index << "},\n";
+       << ", \"" << G->RawGuardString << "\", " << Index << ", "
+       << *GuardNames.GetStringOffset(G->Name) << "},\n";
     FirstClauseIndex += G->ParsedGuardClauses.size();
   }
   OS << "};\n\n";
@@ -324,7 +333,7 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
      << "            " << Namespace << "IntrinsicGuardIndices, " << Namespace
      << "IntrinsicFeatureGuards,\n"
      << "            " << Namespace << "IntrinsicVariants, " << Namespace
-     << "IntrinsicEntries) {}\n"
+     << "IntrinsicEntries, " << Namespace << "IntrinsicGuardNames) {}\n"
      << "  StringRef getTargetName() const override { return \"" << Namespace
      << "\"; }\n"
      << "};\n\n"

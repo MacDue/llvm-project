@@ -35,10 +35,17 @@
 // CHECK-NEXT:   {TestTarget::FeatureOther},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
-// CHECK-NEXT: static constexpr IntrinsicFeatureGuard TestTargetIntrinsicFeatureGuards[] = {
-// CHECK-NEXT:   {0, 1, "example", 0},
-// CHECK-NEXT:   {1, 1, "other", 1},
-// CHECK-NEXT:   {2, 1, "other", 0},
+// CHECK: static constexpr char TestTargetIntrinsicGuardNamesStorage[] =
+// CHECK-NEXT:   "\0"
+// CHECK-NEXT:   "conditional\0"
+// CHECK-NEXT:   ;
+// CHECK: static constexpr llvm::StringTable
+// CHECK-NEXT: TestTargetIntrinsicGuardNames = TestTargetIntrinsicGuardNamesStorage;
+// CHECK-EMPTY:
+// CHECK: static constexpr IntrinsicFeatureGuard TestTargetIntrinsicFeatureGuards[] = {
+// CHECK-NEXT:   {0, 1, "example", 0, 0},
+// CHECK-NEXT:   {1, 1, "other", 1, 1},
+// CHECK-NEXT:   {2, 1, "other", 0, 1},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK:      static constexpr IntrinsicFeatureVariant TestTargetIntrinsicVariants[] = {
@@ -75,7 +82,7 @@
 // CHECK-NEXT:   TestTargetGuardedIntrinsicInfo()
 // CHECK-NEXT:       : GuardedIntrinsicInfo(TestTargetIntrinsicFeatureClauses, TestTargetIntrinsicImpliedFeatureBits, TestTargetIntrinsicOverloadTypes,
 // CHECK-NEXT:             TestTargetIntrinsicGuardIndices, TestTargetIntrinsicFeatureGuards,
-// CHECK-NEXT:             TestTargetIntrinsicVariants, TestTargetIntrinsicEntries) {}
+// CHECK-NEXT:             TestTargetIntrinsicVariants, TestTargetIntrinsicEntries, TestTargetIntrinsicGuardNames) {}
 // CHECK-NEXT:   StringRef getTargetName() const override { return "TestTarget"; }
 // CHECK-NEXT: };
 // CHECK-EMPTY:
@@ -87,7 +94,7 @@ include "llvm/Target/TargetSubtarget.td"
 def FeatureExample : SubtargetFeature<"example", "Example", "true", "">;
 def FeatureOther : SubtargetFeature<"other", "Other", "true", "">;
 
-class ConditionalGuard<string features> : FeatureGuard<features> {
+class ConditionalGuard<string features> : FeatureGuard<features, "conditional"> {
   let Predicate = [{ST.Enabled}];
   let ImpliedFeatures = "other";
 }
@@ -112,7 +119,7 @@ def int_test_type_specific_guards
     : GuardedDefaultIntrinsic<[llvm_anyint_ty], [LLVMMatchType<0>],
                               [IntrNoMem]> {
   let TargetGuards = [
-      GuardedVariant<[FeatureGuard<"example">, FeatureGuard<"other">],
+      GuardedVariant<[FeatureGuard<"example">, FeatureGuard<"other", "conditional">],
                      [[llvm_i32_ty]]>,
       GuardedVariant<[ConditionalGuard<"other">, FeatureGuard<"example">],
                      [[llvm_i64_ty]]>];

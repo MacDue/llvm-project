@@ -11,7 +11,9 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/StringTable.h"
 #include "llvm/CodeGen/ValueTypes.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/IntrinsicInst.h"
@@ -21,7 +23,6 @@
 
 namespace llvm {
 
-class DataLayout;
 class TargetSubtargetInfo;
 
 struct IntrinsicFeatureGuard {
@@ -33,6 +34,7 @@ struct IntrinsicFeatureGuard {
   const char *Expression;
   // Index of the shared predicate and implied feature bits.
   unsigned Index;
+  StringTable::Offset NameOffset;
 };
 
 enum class IntrinsicGuardCheckResult { Inactive, MissingFeatures, Available };
@@ -52,7 +54,7 @@ struct GuardedIntrinsicEntry {
 };
 
 /// Target intrinsic information. TableGen emits a target-specific subclass;
-/// targets can derive from it to customize type and mode checks.
+/// targets can derive from it to customize guard predicates.
 class LLVM_ABI GuardedIntrinsicInfo {
 public:
   using OverloadTypeID = MVT::SimpleValueType;
@@ -63,7 +65,6 @@ public:
     bool FoundSignature = false;
     bool Valid = false;
     const IntrinsicFeatureGuard *Failed = nullptr;
-    StringRef FailedMode;
   };
 
   GuardedIntrinsicInfo(ArrayRef<FeatureBitset> Clauses,
@@ -72,10 +73,11 @@ public:
                        ArrayRef<unsigned> GuardIndices,
                        ArrayRef<IntrinsicFeatureGuard> Guards,
                        ArrayRef<IntrinsicFeatureVariant> Variants,
-                       ArrayRef<GuardedIntrinsicEntry> Entries)
+                       ArrayRef<GuardedIntrinsicEntry> Entries,
+                       StringTable GuardNames)
       : Clauses(Clauses), ImpliedFeatureBits(ImpliedFeatureBits),
         OverloadTypes(OverloadTypes), GuardIndices(GuardIndices),
-        Guards(Guards) {
+        Guards(Guards), GuardNames(GuardNames) {
     VariantsByID.reserve(Entries.size());
     for (const GuardedIntrinsicEntry &Entry : Entries)
       VariantsByID.try_emplace(
@@ -101,6 +103,17 @@ public:
     return Guards[GuardIndices[Variant.FirstGuard + Index]];
   }
 
+  auto getGuards(const IntrinsicFeatureVariant &Variant) const {
+    return map_range(GuardIndices.slice(Variant.FirstGuard, Variant.NumGuards),
+                     [this](unsigned Index) -> const IntrinsicFeatureGuard & {
+                       return Guards[Index];
+                     });
+  }
+
+  StringRef getGuardName(const IntrinsicFeatureGuard &Guard) const {
+    return GuardNames[Guard.NameOffset];
+  }
+
   const FeatureBitset &
   getImpliedFeatures(const IntrinsicFeatureGuard &Guard) const {
     return ImpliedFeatureBits[Guard.Index];
@@ -121,17 +134,6 @@ public:
 protected:
   virtual bool checkGuardPredicate(const IntrinsicFeatureGuard &Guard,
                                    const TargetSubtargetInfo &STI) const = 0;
-  virtual StringRef getDefaultModeName(const TargetSubtargetInfo &STI) const {
-    return {};
-  }
-  virtual StringRef getGuardModeName(unsigned GuardIndex) const { return {}; }
-
-  virtual bool matchesType(Type *Actual, Type *Expected,
-                           const DataLayout &DL) const {
-    return Actual == Expected;
-  }
-
-  bool matchesSignature(const IntrinsicInst &II, FunctionType *Expected) const;
 
   ArrayRef<OverloadTypeID>
   getOverloadTypes(const IntrinsicFeatureVariant &Variant) const {
@@ -140,11 +142,16 @@ protected:
   }
 
 private:
+  bool checkVariant(const IntrinsicFeatureVariant &Variant,
+                    const TargetSubtargetInfo &STI,
+                    const IntrinsicFeatureGuard *&Failed) const;
+
   ArrayRef<FeatureBitset> Clauses;
   ArrayRef<FeatureBitset> ImpliedFeatureBits;
   ArrayRef<OverloadTypeID> OverloadTypes;
   ArrayRef<unsigned> GuardIndices;
   ArrayRef<IntrinsicFeatureGuard> Guards;
+  StringTable GuardNames;
   VariantMap VariantsByID;
 };
 

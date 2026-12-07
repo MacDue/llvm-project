@@ -171,15 +171,17 @@ class SignatureTestInfo final : public GuardedIntrinsicInfo {
   static constexpr FeatureBitset ImpliedFeatures[] = {{}};
   static constexpr MVT::SimpleValueType Types[] = {MVT::i32, MVT::i64};
   static constexpr unsigned GuardIndices[] = {0};
-  static constexpr IntrinsicFeatureGuard Guards[] = {{0, 1, "example", 0}};
-  static constexpr IntrinsicFeatureVariant Variants[] = {{0, 1, 0, 1},
-                                                         {1, 1, 0, 1}};
-  static constexpr GuardedIntrinsicEntry Entries[] = {{Intrinsic::ctpop, 0, 2}};
+  static constexpr IntrinsicFeatureGuard Guards[] = {{0, 1, "example", 0, 1}};
+  static constexpr StringTable GuardNames = "\0conditional\0";
+  static constexpr IntrinsicFeatureVariant Variants[] = {
+      {0, 1, 0, 1}, {1, 1, 0, 1}, {0, 0, 0, 1}};
+  static constexpr GuardedIntrinsicEntry Entries[] = {
+      {Intrinsic::ctpop, 0, 2}, {Intrinsic::bitreverse, 2, 1}};
 
 public:
   SignatureTestInfo()
       : GuardedIntrinsicInfo(Clauses, ImpliedFeatures, Types, GuardIndices,
-                             Guards, Variants, Entries) {}
+                             Guards, Variants, Entries, GuardNames) {}
   StringRef getTargetName() const override { return "test"; }
 
 private:
@@ -198,9 +200,9 @@ TEST(IntrinsicFeatureEmitterTest, CheckIntrinsicSignature) {
       Function::Create(FunctionType::get(Type::getVoidTy(Context), false),
                        Function::ExternalLinkage, "caller", M);
   IRBuilder<> Builder(BasicBlock::Create(Context, "entry", Caller));
-  auto MakeCall = [&](Type *Ty) -> IntrinsicInst & {
-    Function *Callee =
-        Intrinsic::getOrInsertDeclaration(&M, Intrinsic::ctpop, {Ty});
+  auto MakeCall = [&](Type *Ty,
+                      Intrinsic::ID ID = Intrinsic::ctpop) -> IntrinsicInst & {
+    Function *Callee = Intrinsic::getOrInsertDeclaration(&M, ID, {Ty});
     return *cast<IntrinsicInst>(
         Builder.CreateCall(Callee, {ConstantInt::get(Ty, 1)}));
   };
@@ -212,6 +214,7 @@ TEST(IntrinsicFeatureEmitterTest, CheckIntrinsicSignature) {
   EXPECT_FALSE(Result.Valid);
   ASSERT_NE(Result.Failed, nullptr);
   EXPECT_STREQ(Result.Failed->Expression, "example");
+  EXPECT_EQ(Info.getGuardName(*Result.Failed), "conditional");
 
   ST.setFeatureBits({TestTarget::FeatureExample});
   Result = Info.checkIntrinsic(I32, ST);
@@ -226,6 +229,9 @@ TEST(IntrinsicFeatureEmitterTest, CheckIntrinsicSignature) {
   EXPECT_TRUE(Result.HasGuards);
   EXPECT_FALSE(Result.FoundSignature);
   EXPECT_FALSE(Result.Valid);
+
+  IntrinsicInst &Untyped = MakeCall(I16.getType(), Intrinsic::bitreverse);
+  EXPECT_TRUE(Info.checkIntrinsic(Untyped, ST).Valid);
 }
 
 } // namespace

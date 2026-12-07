@@ -849,8 +849,10 @@ class DefaultAttrsIntrinsic<list<LLVMType> ret_types,
 // when an expression uses both operators.
 // Predicate is evaluated with the target subtarget named ST. ImpliedFeatures
 // lists features supplied by the active execution mode as a conjunction.
-class FeatureGuard<string features> {
+// Name is an optional execution mode name for diagnostics.
+class FeatureGuard<string features, string name = ""> {
   string Features = features;
+  string Name = name;
   code Predicate = [{true}];
   string ImpliedFeatures = "";
 }
