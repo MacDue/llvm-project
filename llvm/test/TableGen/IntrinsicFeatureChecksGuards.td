@@ -14,12 +14,13 @@
 // CHECK-NEXT:   {TestTarget::FeatureOther},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
-// CHECK-NEXT: static constexpr MVT::SimpleValueType TestTargetIntrinsicOverloadTypes[] = {
+// CHECK-NEXT: static constexpr unsigned char TestTargetIntrinsicOverloadTypeEncodings[] = {
 // CHECK-NEXT:   // int_test_one_guard
 // CHECK-NEXT:   // int_test_two_guards
-// CHECK-NEXT:   MVT::i32, // int_test_type_specific_guards
-// CHECK-NEXT:   MVT::i64, // int_test_type_specific_guards
+// CHECK-NEXT:   4, // int_test_type_specific_guards
+// CHECK-NEXT:   5, // int_test_type_specific_guards
 // CHECK-NEXT:   // int_test_typed
+// CHECK-NEXT:   9, 35, 24, 3, 24, 3, // int_test_z_pointer_overloads
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr unsigned TestTargetIntrinsicGuardIndices[] = {
@@ -28,6 +29,7 @@
 // CHECK-NEXT:   0, 2, // int_test_type_specific_guards
 // CHECK-NEXT:   1, 0, // int_test_type_specific_guards
 // CHECK-NEXT:   0, // int_test_typed
+// CHECK-NEXT:   0, // int_test_z_pointer_overloads
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr FeatureBitset TestTargetIntrinsicImpliedFeatureBits[] = {
@@ -54,6 +56,7 @@
 // CHECK-NEXT:   {0, 1, 3, 2}, // int_test_type_specific_guards
 // CHECK-NEXT:   {1, 1, 5, 2}, // int_test_type_specific_guards
 // CHECK-NEXT:   {2, 0, 7, 1}, // int_test_typed
+// CHECK-NEXT:   {2, 6, 8, 1}, // int_test_z_pointer_overloads
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr GuardedIntrinsicEntry TestTargetIntrinsicEntries[] = {
@@ -61,6 +64,7 @@
 // CHECK-NEXT:   {Intrinsic::test_two_guards, 1, 1},
 // CHECK-NEXT:   {Intrinsic::test_type_specific_guards, 2, 2},
 // CHECK-NEXT:   {Intrinsic::test_typed, 4, 1},
+// CHECK-NEXT:   {Intrinsic::test_z_pointer_overloads, 5, 1},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: class TestTargetGuardedIntrinsicInfo : public GuardedIntrinsicInfo {
@@ -80,7 +84,7 @@
 // CHECK-NEXT:   }
 // CHECK-NEXT: public:
 // CHECK-NEXT:   TestTargetGuardedIntrinsicInfo()
-// CHECK-NEXT:       : GuardedIntrinsicInfo(TestTargetIntrinsicFeatureClauses, TestTargetIntrinsicImpliedFeatureBits, TestTargetIntrinsicOverloadTypes,
+// CHECK-NEXT:       : GuardedIntrinsicInfo(TestTargetIntrinsicFeatureClauses, TestTargetIntrinsicImpliedFeatureBits, TestTargetIntrinsicOverloadTypeEncodings,
 // CHECK-NEXT:             TestTargetIntrinsicGuardIndices, TestTargetIntrinsicFeatureGuards,
 // CHECK-NEXT:             TestTargetIntrinsicVariants, TestTargetIntrinsicEntries, TestTargetIntrinsicGuardNames) {}
 // CHECK-NEXT:   StringRef getTargetName() const override { return "TestTarget"; }
@@ -129,4 +133,16 @@ let TargetPrefix = "test" in
 def int_test_typed
     : GuardedDefaultIntrinsic<[llvm_i32_ty], [llvm_i32_ty], [IntrNoMem]> {
   let TargetGuards = [GuardedVariant<[FeatureGuard<"example">], [[]<LLVMType>]>];
+}
+
+// Use the overload slots of llvm.aarch64.sve.st2 in the unit test.
+def llvm_test_ptr3_ty : LLVMQualPointerType<3>;
+def llvm_test_nxv2p3_ty : LLVMVectorOfPointers<IIT_V2, 1, llvm_test_ptr3_ty>;
+
+let TargetPrefix = "test" in
+def int_test_z_pointer_overloads : GuardedDefaultIntrinsic<
+    [], [llvm_anyvector_ty, LLVMMatchType<0>,
+         LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>, llvm_anyptr_ty]> {
+  let TargetGuards = [GuardedVariant<[FeatureGuard<"example">],
+                                   [[llvm_test_nxv2p3_ty, llvm_test_ptr3_ty]]>];
 }

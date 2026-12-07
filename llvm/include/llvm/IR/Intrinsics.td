@@ -408,9 +408,24 @@ defvar IIT_all_VectorTypes = !filter(iit, IIT_all,
 // Types used by intrinsics.
 //===----------------------------------------------------------------------===//
 
-class LLVMType<ValueType vt> {
+class LLVMTypeEncoding {
+  list<int> Sig = ?;
+  // True if Sig describes a complete IR type without overload arguments.
+  bit IsConcrete = ?;
+}
+
+class IITTypeSig<list<IIT_Base> vector, bit scalable, list<int> element> {
+  list<int> Sig = !listconcat(
+    !foreach(iit, vector, iit.Number),
+    !if(scalable, [IIT_SCALABLE_VEC.Number], []),
+    element);
+}
+
+class LLVMType<ValueType vt> : LLVMTypeEncoding {
   ValueType VT = vt;
 
+  // IIT_all_FixedTypes contains IIT_VT and IIT_Int records with known VTs.
+  // IIT_ANY and IIT_MATCH use overload indices and are outside this lookup.
   list<IIT_Base> IITs = !filter(iit, IIT_all_FixedTypes,
     !not(!empty(!filter(iit_vt, iit.VTs,
       !eq(iit_vt, !if(vt.isVector, vt.ElementType, vt))))));
@@ -428,13 +443,15 @@ class LLVMType<ValueType vt> {
   assert !or(!not(vt.isVector), !not(!empty(IIT_Vecs))),
          "Invalid IIT encoding for vector type v" # vt.nElem # vt.ElementType;
 
-  list<int> Sig = !listconcat(
-    !foreach(iit, IIT_Vecs, iit.Number),
-    !if(vt.isScalable, [IIT_SCALABLE_VEC.Number], []),
-    !foreach(iit, IITs,     iit.Number));
+  let Sig = IITTypeSig<IIT_Vecs, vt.isScalable,
+                      !foreach(iit, IITs, iit.Number)>.Sig;
+  // Concrete if the fixed-types table has one IIT description for VT, or
+  // for its element type if VT is a vector. isVoid encodes varargs.
+  let IsConcrete = !and(!eq(!size(IITs), 1), !ne(vt, isVoid));
 }
 
 class LLVMAnyType<ValueType vt, int VecKind, int ElemKind> : LLVMType<vt> {
+  let IsConcrete = false;
   let Sig = [
     IIT_ANY.Number,
 
@@ -463,6 +480,13 @@ class LLVMQualPointerType<int addrspace>
     ], [
       IIT_PTR.Number,
     ]);
+  let IsConcrete = true;
+}
+
+class LLVMVectorOfPointers<IIT_Vec lanes, bit scalable,
+                           LLVMQualPointerType element> : LLVMTypeEncoding {
+  let Sig = IITTypeSig<[lanes], scalable, element.Sig>.Sig;
+  let IsConcrete = true;
 }
 
 // Dependent types: These are types that depend on another LLVMAnyType overload
@@ -474,6 +498,8 @@ class LLVMQualPointerType<int addrspace>
 //    assigned an overload index and are a part of the overloaded types for an
 //    intrinsics.
 class LLVMDependentType<int oidx> : LLVMType<OtherVT> {
+  let IsConcrete = false;
+
   // Overload index of the overload type that this dependent type is dependent
   // on.
   int OverloadIndex = oidx;
@@ -858,9 +884,9 @@ class FeatureGuard<string features, string name = ""> {
 }
 
 class GuardedVariant<list<FeatureGuard> guards,
-                     list<list<LLVMType>> overloads = []> {
+                     list<list<LLVMTypeEncoding>> overloads = []> {
   list<FeatureGuard> Guards = guards;
-  list<list<LLVMType>> Overloads = overloads;
+  list<list<LLVMTypeEncoding>> Overloads = overloads;
 }
 
 class GuardedIntrinsic<list<LLVMType> ret_types,

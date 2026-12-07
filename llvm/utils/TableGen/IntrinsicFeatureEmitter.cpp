@@ -97,7 +97,7 @@ using GuardKey = std::tuple<StringRef, StringRef, StringRef, StringRef>;
 struct VariantEntry {
   // Overload types in intrinsic signature order; empty when the guard applies
   // to every signature or the intrinsic is not overloaded.
-  std::vector<const Record *> Types;
+  std::vector<unsigned char> TypeEncoding;
   // Pointers to unique GuardEntry nodes, in TargetGuard order.
   std::vector<const GuardEntry *> Guards;
 };
@@ -144,8 +144,17 @@ static void addVariant(std::vector<VariantEntry> &Entries,
     if (Types.size() != Expected)
       PrintFatalError(Guard, "wrong number of intrinsic overload types for " +
                                  Intrinsic->getName());
-    for (const Record *T : Types)
-      Entry.Types.push_back(T->getValueAsDef("VT"));
+    for (const Record *T : Types) {
+      auto Sig = T->getValueAsListOfInts("Sig");
+      if (!T->getValueAsBit("IsConcrete") || Sig.empty())
+        PrintFatalError(Guard, "intrinsic overload type must be concrete");
+      for (int64_t Byte : Sig) {
+        if (Byte < 0 || Byte > 255)
+          PrintFatalError(T,
+                          "intrinsic overload type has invalid IIT encoding");
+        Entry.TypeEncoding.push_back(Byte);
+      }
+    }
   }
 
   Entries.push_back(std::move(Entry));
@@ -213,20 +222,20 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
     }
   OS << "};\n\n";
 
-  OS << "static constexpr MVT::SimpleValueType " << Namespace
-     << "IntrinsicOverloadTypes[] = {\n";
+  OS << "static constexpr unsigned char " << Namespace
+     << "IntrinsicOverloadTypeEncodings[] = {\n";
   bool HasOverloadTypes = false;
   for (const auto &[Name, Entries] : Intrinsics)
     for (const VariantEntry &V : Entries) {
       OS << "  ";
-      for (const Record *T : V.Types) {
-        OS << "MVT::" << T->getName() << ", ";
+      for (unsigned Byte : V.TypeEncoding) {
+        OS << Byte << ", ";
         HasOverloadTypes = true;
       }
       OS << "// " << Name << "\n";
     }
   if (!HasOverloadTypes)
-    OS << "  MVT::INVALID_SIMPLE_VALUE_TYPE,\n";
+    OS << "  0,\n";
   OS << "};\n\n";
 
   OS << "static constexpr unsigned " << Namespace
@@ -287,13 +296,13 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
 
   OS << "static constexpr IntrinsicFeatureVariant " << Namespace
      << "IntrinsicVariants[] = {\n";
-  unsigned FirstType = 0;
+  unsigned FirstTypeByte = 0;
   unsigned FirstGuard = 0;
   for (const auto &[Name, Entries] : Intrinsics)
     for (const VariantEntry &V : Entries) {
-      OS << "  {" << FirstType << ", " << V.Types.size() << ", " << FirstGuard
-         << ", " << V.Guards.size() << "}, // " << Name << "\n";
-      FirstType += V.Types.size();
+      OS << "  {" << FirstTypeByte << ", " << V.TypeEncoding.size() << ", "
+         << FirstGuard << ", " << V.Guards.size() << "}, // " << Name << "\n";
+      FirstTypeByte += V.TypeEncoding.size();
       FirstGuard += V.Guards.size();
     }
   OS << "};\n\nstatic constexpr GuardedIntrinsicEntry " << Namespace
@@ -329,7 +338,7 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
      << "      : GuardedIntrinsicInfo(" << Namespace
      << "IntrinsicFeatureClauses, " << Namespace
      << "IntrinsicImpliedFeatureBits, " << Namespace
-     << "IntrinsicOverloadTypes,\n"
+     << "IntrinsicOverloadTypeEncodings,\n"
      << "            " << Namespace << "IntrinsicGuardIndices, " << Namespace
      << "IntrinsicFeatureGuards,\n"
      << "            " << Namespace << "IntrinsicVariants, " << Namespace

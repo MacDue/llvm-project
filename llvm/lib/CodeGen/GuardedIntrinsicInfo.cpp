@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/GuardedIntrinsicInfo.h"
-#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DerivedTypes.h"
@@ -17,22 +16,14 @@
 
 using namespace llvm;
 
-static Type *getOverloadType(LLVMContext &Context, MVT::SimpleValueType ID) {
-  // FIXME: Record non-zero pointer address spaces in the overload table.
-  if (ID == MVT::iPTR)
-    return PointerType::getUnqual(Context);
-  return EVT(ID).getTypeForEVT(Context);
-}
-
 FunctionType *GuardedIntrinsicInfo::getFunctionType(
     LLVMContext &Context, Intrinsic::ID IID,
     const IntrinsicFeatureVariant &Variant) const {
-  assert(
-      (Variant.NumOverloadTypesToCheck > 0 || !Intrinsic::isOverloaded(IID)) &&
-      "No concrete type for variant");
+  assert((Variant.NumTypeBytes > 0 || !Intrinsic::isOverloaded(IID)) &&
+         "No concrete type for variant");
   SmallVector<Type *, 4> Types;
-  for (OverloadTypeID ID : getOverloadTypes(Variant))
-    Types.push_back(getOverloadType(Context, ID));
+  Intrinsic::decodeConcreteTypes(Context, getOverloadTypeEncoding(Variant),
+                                 Types);
   return Intrinsic::getType(Context, IID, Types);
 }
 
@@ -90,12 +81,13 @@ GuardedIntrinsicInfo::checkIntrinsic(const IntrinsicInst &II,
     return Result;
 
   for (const IntrinsicFeatureVariant &V : Variants) {
-    ArrayRef<OverloadTypeID> Expected = getOverloadTypes(V);
-    if (!Expected.empty() &&
-        !equal(OverloadTys, Expected, [&](Type *Ty, OverloadTypeID VT) {
-          return Ty == getOverloadType(II.getContext(), VT);
-        }))
-      continue;
+    if (V.NumTypeBytes) {
+      SmallVector<Type *, 4> Expected;
+      Intrinsic::decodeConcreteTypes(II.getContext(),
+                                     getOverloadTypeEncoding(V), Expected);
+      if (OverloadTys != Expected)
+        continue;
+    }
     Result.FoundSignature = true;
     const IntrinsicFeatureGuard *Failed;
     if (checkVariant(V, STI, Failed)) {

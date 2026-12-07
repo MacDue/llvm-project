@@ -14,7 +14,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringTable.h"
-#include "llvm/CodeGen/ValueTypes.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Support/Compiler.h"
@@ -40,9 +39,9 @@ struct IntrinsicFeatureGuard {
 enum class IntrinsicGuardCheckResult { Inactive, MissingFeatures, Available };
 
 struct IntrinsicFeatureVariant {
-  unsigned FirstType;
+  unsigned FirstTypeByte;
   // Zero means the guard applies to every valid overload.
-  unsigned NumOverloadTypesToCheck;
+  unsigned NumTypeBytes;
   unsigned FirstGuard;
   unsigned NumGuards;
 };
@@ -57,7 +56,6 @@ struct GuardedIntrinsicEntry {
 /// targets can derive from it to customize guard predicates.
 class LLVM_ABI GuardedIntrinsicInfo {
 public:
-  using OverloadTypeID = MVT::SimpleValueType;
   using VariantMap = DenseMap<Intrinsic::ID, ArrayRef<IntrinsicFeatureVariant>>;
 
   struct CheckResult {
@@ -69,15 +67,15 @@ public:
 
   GuardedIntrinsicInfo(ArrayRef<FeatureBitset> Clauses,
                        ArrayRef<FeatureBitset> ImpliedFeatureBits,
-                       ArrayRef<OverloadTypeID> OverloadTypes,
+                       ArrayRef<unsigned char> OverloadTypeEncodings,
                        ArrayRef<unsigned> GuardIndices,
                        ArrayRef<IntrinsicFeatureGuard> Guards,
                        ArrayRef<IntrinsicFeatureVariant> Variants,
                        ArrayRef<GuardedIntrinsicEntry> Entries,
                        StringTable GuardNames)
       : Clauses(Clauses), ImpliedFeatureBits(ImpliedFeatureBits),
-        OverloadTypes(OverloadTypes), GuardIndices(GuardIndices),
-        Guards(Guards), GuardNames(GuardNames) {
+        OverloadTypeEncodings(OverloadTypeEncodings),
+        GuardIndices(GuardIndices), Guards(Guards), GuardNames(GuardNames) {
     VariantsByID.reserve(Entries.size());
     for (const GuardedIntrinsicEntry &Entry : Entries)
       VariantsByID.try_emplace(
@@ -135,20 +133,20 @@ protected:
   virtual bool checkGuardPredicate(const IntrinsicFeatureGuard &Guard,
                                    const TargetSubtargetInfo &STI) const = 0;
 
-  ArrayRef<OverloadTypeID>
-  getOverloadTypes(const IntrinsicFeatureVariant &Variant) const {
-    return OverloadTypes.slice(Variant.FirstType,
-                               Variant.NumOverloadTypesToCheck);
+private:
+  ArrayRef<unsigned char>
+  getOverloadTypeEncoding(const IntrinsicFeatureVariant &Variant) const {
+    return OverloadTypeEncodings.slice(Variant.FirstTypeByte,
+                                       Variant.NumTypeBytes);
   }
 
-private:
   bool checkVariant(const IntrinsicFeatureVariant &Variant,
                     const TargetSubtargetInfo &STI,
                     const IntrinsicFeatureGuard *&Failed) const;
 
   ArrayRef<FeatureBitset> Clauses;
   ArrayRef<FeatureBitset> ImpliedFeatureBits;
-  ArrayRef<OverloadTypeID> OverloadTypes;
+  ArrayRef<unsigned char> OverloadTypeEncodings;
   ArrayRef<unsigned> GuardIndices;
   ArrayRef<IntrinsicFeatureGuard> Guards;
   StringTable GuardNames;

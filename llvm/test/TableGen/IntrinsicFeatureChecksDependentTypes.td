@@ -4,11 +4,11 @@
 
 // Check that only the overload types are stored for each intrinsic. The
 // v4i32 overload is shared by two variants.
-// CHECK: MVT::v4f32, // int_test_dependent_float
-// CHECK-NEXT: MVT::nxv4f32, // int_test_dependent_scalable
-// CHECK-NEXT: MVT::i32, // int_test_dependent_scalar
-// CHECK-NEXT: MVT::v2i64, MVT::v4i32, // int_test_dependent_second_overload
-// CHECK-NEXT: MVT::v4i32, // int_test_dependent_vector
+// CHECK: 10, 7, // int_test_dependent_float
+// CHECK-NEXT: 10, 35, 7, // int_test_dependent_scalable
+// CHECK-NEXT: 4, // int_test_dependent_scalar
+// CHECK-NEXT: 9, 5, 10, 4, // int_test_dependent_second_overload
+// CHECK-NEXT: 10, 4, // int_test_dependent_vector
 
 include "llvm/IR/Intrinsics.td"
 include "llvm/Target/TargetSubtarget.td"
