@@ -6,9 +6,13 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "Basic/SequenceToOffsetTable.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/UniqueVector.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/FeatureGuardParser.h"
@@ -17,6 +21,7 @@
 #include "llvm/TableGen/StringToOffsetTable.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -34,12 +39,22 @@ static cl::opt<std::string> IntrinsicFeatureNamespace(
     cl::desc("C++ feature namespace and prefix for generated symbols"),
     cl::value_desc("namespace"));
 
+template <typename Sequence, typename PrintElement>
+static void
+emitSequenceTable(raw_ostream &OS, StringRef Type, const Twine &Name,
+                  SequenceToOffsetTable<Sequence> &Table, PrintElement Print) {
+  Table.layout();
+  OS << "static constexpr " << Type << ' ' << Name << "[] = {\n";
+  Table.emit(OS, Print);
+  OS << "};\n\n";
+}
+
 // Translate guard spellings such as "sve" to SubtargetFeature record names
 // such as "FeatureSVE", which the generated code uses as target enum values.
-static FeatureGuardAlternatives
-parseGuard(StringRef FeatureString,
-           const std::map<std::string, std::string> &Features,
-           const Record *Owner, StringRef TargetPrefix) {
+static FeatureGuardAlternatives parseGuard(StringRef FeatureString,
+                                           const StringMap<StringRef> &Features,
+                                           const Record *Owner,
+                                           StringRef TargetPrefix) {
   auto ErrorHandler = [&Owner](const Twine &Message) {
     PrintFatalError(Owner, Message);
   };
@@ -53,7 +68,7 @@ parseGuard(StringRef FeatureString,
       if (It == Features.end())
         PrintFatalError(Owner, "unknown " + TargetPrefix +
                                    " feature in target guard: " + Name);
-      FeaturesInClause.insert(It->second);
+      FeaturesInClause.insert(It->second.str());
     }
     Result.insert(std::move(FeaturesInClause));
   }
@@ -62,8 +77,8 @@ parseGuard(StringRef FeatureString,
 
 static RequiredFeatureSet
 parseImpliedFeatures(StringRef FeatureString,
-                     const std::map<std::string, std::string> &Features,
-                     const Record *Owner, StringRef TargetPrefix) {
+                     const StringMap<StringRef> &Features, const Record *Owner,
+                     StringRef TargetPrefix) {
   if (FeatureString.contains('|'))
     PrintFatalError(Owner, "implied features may not use '|'");
   FeatureGuardAlternatives Parsed =
@@ -72,92 +87,57 @@ parseImpliedFeatures(StringRef FeatureString,
   return Parsed.empty() ? RequiredFeatureSet{} : *Parsed.begin();
 }
 
-// One unique feature guard. Its parsed clauses are alternatives:
-// any clause can satisfy the guard, and each clause requires all its features.
-// For example, IntrinsicsAArch64.td has:
-//
-//   let TargetGuards = [Variant<"sve,(sve2|sme)", "sme", I8_Overloads>] in {
-//     ...
-//   }
-//
-// The first feature expression has clauses requiring {sve, sve2} or {sve,
-// sme}; the second has a clause requiring {sme}.
-// The generated guard table refers to these clauses by offset and count.
 struct GuardEntry {
-  StringRef Name;
-  StringRef RawGuardString;
-  StringRef Predicate;
-  FeatureGuardAlternatives ParsedGuardClauses;
-  RequiredFeatureSet ParsedImpliedFeatures;
+  StringRef Expression;
+  FeatureGuardAlternatives Clauses;
+  unsigned CheckIndex;
+  unsigned NameOffset;
 };
 
 using GuardKey = std::tuple<StringRef, StringRef, StringRef, StringRef>;
+using GuardCheck = std::pair<StringRef, RequiredFeatureSet>;
 
 // One TargetGuard variant of an intrinsic.
 struct VariantEntry {
   // Overload types in intrinsic signature order; empty when the guard applies
   // to every signature or the intrinsic is not overloaded.
   std::vector<unsigned char> TypeEncoding;
-  // Pointers to unique GuardEntry nodes, in TargetGuard order.
-  std::vector<const GuardEntry *> Guards;
+  // Indices of unique guards, in TargetGuard order.
+  std::vector<unsigned> GuardIndices;
 };
 
-// Add a check for one TargetGuard variant. For overloaded variants, record the
-// overload types; otherwise the check applies to all types. Reuse
-// existing guards, parsing each new guard expression once.
-static void addVariant(std::vector<VariantEntry> &Entries,
-                       const Record *Intrinsic, const Record *Guard,
-                       const ListInit *Overload,
-                       const std::map<std::string, std::string> &Features,
-                       StringRef Prefix,
-                       std::map<GuardKey, GuardEntry> &GuardsByKey,
-                       std::vector<const GuardEntry *> &GuardsInOrder) {
-  auto GuardRecords = Guard->getValueAsListOfDefs("Guards");
-  if (GuardRecords.empty())
-    PrintFatalError(Guard, "intrinsic variant must have at least one guard");
+using VariantRow = std::tuple<unsigned, unsigned, unsigned, unsigned>;
 
-  VariantEntry Entry;
-  for (const Record *GuardRecord : GuardRecords) {
-    StringRef Name = GuardRecord->getValueAsString("Name");
-    StringRef RawGuardString = GuardRecord->getValueAsString("Features");
-    StringRef Predicate = GuardRecord->getValueAsString("Predicate");
-    StringRef ImpliedFeatures =
-        GuardRecord->getValueAsString("ImpliedFeatures");
-    auto [It, Inserted] = GuardsByKey.try_emplace(
-        GuardKey(Name, RawGuardString, Predicate, ImpliedFeatures));
-    if (Inserted) {
-      It->second = {
-          Name, RawGuardString, Predicate,
-          parseGuard(RawGuardString, Features, GuardRecord, Prefix),
-          parseImpliedFeatures(ImpliedFeatures, Features, GuardRecord, Prefix)};
-      GuardsInOrder.push_back(&It->second);
-    }
-    Entry.Guards.push_back(&It->second);
-  }
+struct IntrinsicEntry {
+  std::vector<VariantEntry> Variants;
+  std::vector<VariantRow> Rows;
+};
 
-  // Record the overload types used to construct the intrinsic's signature.
-  if (Overload) {
-    auto Types = getGuardedOverloadTypes(Overload);
-    unsigned Expected = Intrinsic->getValueAsDef("TypeInfo")
-                            ->getValueAsListOfDefs("OverloadTypes")
-                            .size();
-    if (Types.size() != Expected)
-      PrintFatalError(Guard, "wrong number of intrinsic overload types for " +
+static std::vector<unsigned char>
+getTypeEncoding(const Record *Intrinsic, const GuardedIntrinsicVariant &V) {
+  if (!V.OverloadTypes)
+    return {};
+
+  auto Types = getGuardedOverloadTypes(V.OverloadTypes);
+  unsigned Expected = Intrinsic->getValueAsDef("TypeInfo")
+                          ->getValueAsListOfDefs("OverloadTypes")
+                          .size();
+  if (Types.size() != Expected)
+    PrintFatalError(V.Guard, "wrong number of intrinsic overload types for " +
                                  Intrinsic->getName());
-    for (const Record *T : Types) {
-      auto Sig = T->getValueAsListOfInts("Sig");
-      if (!T->getValueAsBit("IsConcrete") || Sig.empty())
-        PrintFatalError(Guard, "intrinsic overload type must be concrete");
-      for (int64_t Byte : Sig) {
-        if (Byte < 0 || Byte > 255)
-          PrintFatalError(T,
-                          "intrinsic overload type has invalid IIT encoding");
-        Entry.TypeEncoding.push_back(Byte);
-      }
+
+  std::vector<unsigned char> Encoding;
+  for (const Record *T : Types) {
+    auto Sig = T->getValueAsListOfInts("Sig");
+    if (!T->getValueAsBit("IsConcrete") || Sig.empty())
+      PrintFatalError(V.Guard, "intrinsic overload type must be concrete");
+    for (int64_t Byte : Sig) {
+      if (Byte < 0 || Byte > 255)
+        PrintFatalError(T, "intrinsic overload type has invalid IIT encoding");
+      Encoding.push_back(Byte);
     }
   }
-
-  Entries.push_back(std::move(Entry));
+  return Encoding;
 }
 
 static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
@@ -170,20 +150,44 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
         "-gen-intrinsic-feature-checks requires "
         "-intrinsic-feature-prefix and -intrinsic-feature-namespace");
 
-  // Collate all the target's SubtargetFeatures in 'Features'.
-  std::map<std::string, std::string> Features;
+  StringMap<StringRef> Features;
   for (const Record *R : Records.getAllDerivedDefinitions("SubtargetFeature")) {
-    std::string Name = R->getValueAsString("Name").str();
+    StringRef Name = R->getValueAsString("Name");
     if (Name.empty())
       PrintFatalError(R, "Empty feature name for SubtargetFeature");
-    if (!Features.emplace(Name, R->getName().str()).second)
+    if (!Features.try_emplace(Name, R->getName()).second)
       PrintFatalError(R, "duplicate subtarget feature: " + Name);
   }
 
-  // Map nodes keep GuardEntry pointers stable as new guards are inserted.
-  std::map<GuardKey, GuardEntry> GuardsByKey;
-  std::vector<const GuardEntry *> GuardsInOrder;
-  std::map<std::string, std::vector<VariantEntry>> Intrinsics;
+  SequenceToOffsetTable<FeatureGuardAlternatives> ClauseTable(std::nullopt);
+  SequenceToOffsetTable<std::vector<unsigned char>> TypeTable(std::nullopt);
+  SequenceToOffsetTable<std::vector<unsigned>> GuardIndexTable(std::nullopt);
+  StringToOffsetTable GuardNames;
+  UniqueVector<GuardCheck> Checks;
+  std::map<GuardKey, unsigned> GuardIndices;
+  std::vector<GuardEntry> Guards;
+  auto GetGuardIndex = [&](const Record *Guard) {
+    StringRef Name = Guard->getValueAsString("Name");
+    StringRef Expression = Guard->getValueAsString("Features");
+    StringRef Predicate = Guard->getValueAsString("Predicate");
+    StringRef Implied = Guard->getValueAsString("ImpliedFeatures");
+    auto [It, Inserted] = GuardIndices.try_emplace(
+        GuardKey(Name, Expression, Predicate, Implied), Guards.size());
+    if (Inserted) {
+      auto Clauses = parseGuard(Expression, Features, Guard, Prefix);
+      ClauseTable.add(Clauses);
+      auto ImpliedFeatures =
+          parseImpliedFeatures(Implied, Features, Guard, Prefix);
+      // The predicate switch and the implied-feature table share this index.
+      unsigned CheckIndex =
+          Checks.insert({Predicate, std::move(ImpliedFeatures)}) - 1;
+      Guards.push_back({Expression, std::move(Clauses), CheckIndex,
+                        GuardNames.GetOrAddStringOffset(Name)});
+    }
+    return It->second;
+  };
+
+  std::map<StringRef, IntrinsicEntry> Intrinsics;
   for (const Record *Intrinsic :
        Records.getAllDerivedDefinitions("GuardedIntrinsic")) {
     if (Intrinsic->getValueAsString("TargetPrefix") != Prefix)
@@ -197,156 +201,118 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
       PrintFatalError(Intrinsic,
                       "intrinsic " + Intrinsic->getName() +
                           " must have at least one TargetGuard variant");
-    auto &Entries = Intrinsics[Intrinsic->getName().str()];
+    auto &Entry = Intrinsics[Intrinsic->getName()];
     for (const GuardedIntrinsicVariant &V :
          collectGuardedIntrinsicVariants(Intrinsic)) {
       if (!V.OverloadTypes && TargetGuards.size() != 1)
         PrintFatalError(Intrinsic, "type-independent TargetGuard must be the "
                                    "intrinsic's only TargetGuard variant");
-      addVariant(Entries, Intrinsic, V.Guard, V.OverloadTypes, Features, Prefix,
-                 GuardsByKey, GuardsInOrder);
+      auto GuardRecords = V.Guard->getValueAsListOfDefs("Guards");
+      if (GuardRecords.empty())
+        PrintFatalError(V.Guard,
+                        "intrinsic variant must have at least one guard");
+      auto &Variant = Entry.Variants.emplace_back();
+      for (const Record *Guard : GuardRecords)
+        Variant.GuardIndices.push_back(GetGuardIndex(Guard));
+      Variant.TypeEncoding = getTypeEncoding(Intrinsic, V);
+      GuardIndexTable.add(Variant.GuardIndices);
+      TypeTable.add(Variant.TypeEncoding);
     }
   }
 
   OS << "// Generated by -gen-intrinsic-feature-checks.\n";
   OS << "namespace llvm {\n\n";
-  OS << "static constexpr FeatureBitset " << Namespace
-     << "IntrinsicFeatureClauses[] = {\n";
-  for (const GuardEntry *G : GuardsInOrder)
-    for (const RequiredFeatureSet &C : G->ParsedGuardClauses) {
-      OS << "  {";
-      interleaveComma(C, OS, [&](const std::string &Feature) {
-        OS << Namespace << "::" << Feature;
-      });
-      OS << "},\n";
-    }
-  OS << "};\n\n";
+  auto PrintFeatureSet = [&](raw_ostream &OS, const RequiredFeatureSet &Set) {
+    OS << '{';
+    interleaveComma(Set, OS, [&](const std::string &Feature) {
+      OS << Namespace << "::" << Feature;
+    });
+    OS << '}';
+  };
+  auto PrintUnsigned = [](raw_ostream &OS, unsigned Value) { OS << Value; };
 
-  OS << "static constexpr unsigned char " << Namespace
-     << "IntrinsicOverloadTypeEncodings[] = {\n";
-  bool HasOverloadTypes = false;
-  for (const auto &[Name, Entries] : Intrinsics)
-    for (const VariantEntry &V : Entries) {
-      OS << "  ";
-      for (unsigned Byte : V.TypeEncoding) {
-        OS << Byte << ", ";
-        HasOverloadTypes = true;
-      }
-      OS << "// " << Name << "\n";
-    }
-  if (!HasOverloadTypes)
-    OS << "  0,\n";
-  OS << "};\n\n";
+  emitSequenceTable(OS, "FeatureBitset", Namespace + "IntrinsicFeatureClauses",
+                    ClauseTable, PrintFeatureSet);
+  emitSequenceTable(OS, "unsigned char",
+                    Namespace + "IntrinsicOverloadTypeEncodings", TypeTable,
+                    PrintUnsigned);
+  emitSequenceTable(OS, "unsigned", Namespace + "IntrinsicGuardIndices",
+                    GuardIndexTable, PrintUnsigned);
 
-  OS << "static constexpr unsigned " << Namespace
-     << "IntrinsicGuardIndices[] = {\n";
-  std::map<const GuardEntry *, unsigned> GuardIndices;
-  for (unsigned I = 0; I < GuardsInOrder.size(); ++I)
-    GuardIndices.emplace(GuardsInOrder[I], I);
-  for (const auto &[Name, Entries] : Intrinsics)
-    for (const VariantEntry &V : Entries) {
-      OS << "  ";
-      interleaveComma(V.Guards, OS,
-                      [&](const GuardEntry *G) { OS << GuardIndices.at(G); });
-      OS << ", // " << Name << "\n";
-    }
-  OS << "};\n\n";
-
-  // Keep predicate cases and implied feature bitsets at matching indices.
-  std::map<std::pair<StringRef, RequiredFeatureSet>, unsigned> CheckIndices;
-  std::vector<const GuardEntry *> ChecksInOrder;
-  for (const GuardEntry *G : GuardsInOrder) {
-    auto [It, Inserted] = CheckIndices.try_emplace(
-        std::make_pair(G->Predicate, G->ParsedImpliedFeatures),
-        ChecksInOrder.size());
-    if (Inserted)
-      ChecksInOrder.push_back(G);
-  }
   OS << "static constexpr FeatureBitset " << Namespace
      << "IntrinsicImpliedFeatureBits[] = {\n";
-  for (const GuardEntry *G : ChecksInOrder) {
-    OS << "  {";
-    interleaveComma(G->ParsedImpliedFeatures, OS,
-                    [&](const std::string &Feature) {
-                      OS << Namespace << "::" << Feature;
-                    });
-    OS << "},\n";
+  for (const GuardCheck &Check : Checks) {
+    OS << "  ";
+    PrintFeatureSet(OS, Check.second);
+    OS << ",\n";
   }
-  if (ChecksInOrder.empty())
+  if (Checks.empty())
     OS << "  {},\n";
   OS << "};\n";
 
-  StringToOffsetTable GuardNames;
-  for (const GuardEntry *G : GuardsInOrder)
-    GuardNames.GetOrAddStringOffset(G->Name);
   GuardNames.EmitStringTableDef(OS, Namespace + "IntrinsicGuardNames");
 
   OS << "\nstatic constexpr IntrinsicFeatureGuard " << Namespace
      << "IntrinsicFeatureGuards[] = {\n";
-  unsigned FirstClauseIndex = 0;
-  for (const GuardEntry *G : GuardsInOrder) {
-    unsigned Index =
-        CheckIndices.at(std::make_pair(G->Predicate, G->ParsedImpliedFeatures));
-    OS << "  {" << FirstClauseIndex << ", " << G->ParsedGuardClauses.size()
-       << ", \"" << G->RawGuardString << "\", " << Index << ", "
-       << *GuardNames.GetStringOffset(G->Name) << "},\n";
-    FirstClauseIndex += G->ParsedGuardClauses.size();
-  }
+  for (const GuardEntry &Guard : Guards)
+    OS << "  {" << ClauseTable.get(Guard.Clauses) << ", "
+       << Guard.Clauses.size() << ", \"" << Guard.Expression << "\", "
+       << Guard.CheckIndex << ", " << Guard.NameOffset << "},\n";
   OS << "};\n\n";
 
-  OS << "static constexpr IntrinsicFeatureVariant " << Namespace
-     << "IntrinsicVariants[] = {\n";
-  unsigned FirstTypeByte = 0;
-  unsigned FirstGuard = 0;
-  for (const auto &[Name, Entries] : Intrinsics)
-    for (const VariantEntry &V : Entries) {
-      OS << "  {" << FirstTypeByte << ", " << V.TypeEncoding.size() << ", "
-         << FirstGuard << ", " << V.Guards.size() << "}, // " << Name << "\n";
-      FirstTypeByte += V.TypeEncoding.size();
-      FirstGuard += V.Guards.size();
-    }
-  OS << "};\n\nstatic constexpr GuardedIntrinsicEntry " << Namespace
+  SequenceToOffsetTable<std::vector<VariantRow>> VariantTable(std::nullopt);
+  for (auto &[Name, Entry] : Intrinsics) {
+    for (const VariantEntry &V : Entry.Variants)
+      Entry.Rows.emplace_back(
+          TypeTable.get(V.TypeEncoding), V.TypeEncoding.size(),
+          GuardIndexTable.get(V.GuardIndices), V.GuardIndices.size());
+    VariantTable.add(Entry.Rows);
+  }
+  emitSequenceTable(
+      OS, "IntrinsicFeatureVariant", Namespace + "IntrinsicVariants",
+      VariantTable, [](raw_ostream &OS, const VariantRow &Entry) {
+        auto [FirstTypeByte, NumTypeBytes, FirstGuard, NumGuards] = Entry;
+        OS << '{' << FirstTypeByte << ", " << NumTypeBytes << ", " << FirstGuard
+           << ", " << NumGuards << '}';
+      });
+
+  OS << "static constexpr GuardedIntrinsicEntry " << Namespace
      << "IntrinsicEntries[] = {\n";
-  unsigned FirstVariant = 0;
-  for (const auto &[Name, Entries] : Intrinsics) {
-    if (!StringRef(Name).starts_with("int_"))
+  for (const auto &[Name, Entry] : Intrinsics) {
+    if (!Name.starts_with("int_"))
       PrintFatalError("unexpected intrinsic record name: " + Name);
-    OS << "  {Intrinsic::" << StringRef(Name).drop_front(4) << ", "
-       << FirstVariant << ", " << Entries.size() << "},\n";
-    FirstVariant += Entries.size();
+    OS << "  {Intrinsic::" << Name.drop_front(4) << ", "
+       << VariantTable.get(Entry.Rows) << ", " << Entry.Rows.size() << "},\n";
   }
-  OS << "};\n\n";
-  OS << "class " << Namespace
-     << "GuardedIntrinsicInfo : public GuardedIntrinsicInfo {\n"
-     << "protected:\n"
-     << "  bool checkGuardPredicate(\n"
-     << "      const IntrinsicFeatureGuard &Guard,\n"
-     << "      const TargetSubtargetInfo &STI) const override {\n"
-     << "    const " << Namespace << "Subtarget &ST =\n"
-     << "        static_cast<const " << Namespace << "Subtarget &>(STI);\n"
-     << "    switch (Guard.Index) {\n";
-  for (unsigned I = 0; I < ChecksInOrder.size(); ++I) {
-    const GuardEntry *G = ChecksInOrder[I];
+  OS << formatv(R"(};
+
+class {0}GuardedIntrinsicInfo : public GuardedIntrinsicInfo {{
+protected:
+  bool checkGuardPredicate(
+      const IntrinsicFeatureGuard &Guard,
+      const TargetSubtargetInfo &STI) const override {{
+    const {0}Subtarget &ST =
+        static_cast<const {0}Subtarget &>(STI);
+    switch (Guard.Index) {{
+)",
+                Namespace);
+  for (auto [I, Check] : enumerate(Checks))
     OS << "    case " << I << ":\n"
-       << "      return (" << G->Predicate << ");\n";
+       << "      return (" << Check.first << ");\n";
+  OS << formatv(R"(    default: return false;
+    }
   }
-  OS << "    default: return false;\n"
-     << "    }\n"
-     << "  }\n"
-     << "public:\n"
-     << "  " << Namespace << "GuardedIntrinsicInfo()\n"
-     << "      : GuardedIntrinsicInfo(" << Namespace
-     << "IntrinsicFeatureClauses, " << Namespace
-     << "IntrinsicImpliedFeatureBits, " << Namespace
-     << "IntrinsicOverloadTypeEncodings,\n"
-     << "            " << Namespace << "IntrinsicGuardIndices, " << Namespace
-     << "IntrinsicFeatureGuards,\n"
-     << "            " << Namespace << "IntrinsicVariants, " << Namespace
-     << "IntrinsicEntries, " << Namespace << "IntrinsicGuardNames) {}\n"
-     << "  StringRef getTargetName() const override { return \"" << Namespace
-     << "\"; }\n"
-     << "};\n\n"
-     << "} // namespace llvm\n";
+public:
+  {0}GuardedIntrinsicInfo()
+      : GuardedIntrinsicInfo({0}IntrinsicFeatureClauses, {0}IntrinsicImpliedFeatureBits, {0}IntrinsicOverloadTypeEncodings,
+            {0}IntrinsicGuardIndices, {0}IntrinsicFeatureGuards,
+            {0}IntrinsicVariants, {0}IntrinsicEntries, {0}IntrinsicGuardNames) {{}
+  StringRef getTargetName() const override {{ return "{0}"; }
+};
+
+} // namespace llvm
+)",
+                Namespace);
 }
 
 static TableGen::Emitter::Opt

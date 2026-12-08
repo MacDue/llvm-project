@@ -6,10 +6,10 @@
 // Guards with the same predicate and implied features share the index,
 // even when they have different diagnostic names.
 // CHECK: static constexpr unsigned TestTargetIntrinsicGuardIndices[] = {
-// CHECK-NEXT:   0, // int_test_implied
-// CHECK-NEXT:   1, // int_test_implied_again
-// CHECK-NEXT:   2, // int_test_plain
-// CHECK-NEXT:   3, // int_test_z_conditional
+// CHECK-NEXT:   /* 0 */ 0,
+// CHECK-NEXT:   /* 1 */ 1,
+// CHECK-NEXT:   /* 2 */ 2,
+// CHECK-NEXT:   /* 3 */ 3,
 // CHECK-NEXT: };
 // CHECK: static constexpr FeatureBitset TestTargetIntrinsicImpliedFeatureBits[] = {
 // CHECK-NEXT:   {TestTarget::FeatureOther},
@@ -18,9 +18,9 @@
 // CHECK-NEXT: };
 // CHECK: static constexpr IntrinsicFeatureGuard TestTargetIntrinsicFeatureGuards[] = {
 // CHECK-NEXT:   {0, 1, "example", 0, 0},
-// CHECK-NEXT:   {1, 1, "example", 0, 1},
-// CHECK-NEXT:   {2, 1, "example", 1, 0},
-// CHECK-NEXT:   {3, 1, "example", 2, 0},
+// CHECK-NEXT:   {0, 1, "example", 0, 1},
+// CHECK-NEXT:   {0, 1, "example", 1, 0},
+// CHECK-NEXT:   {0, 1, "example", 2, 0},
 // CHECK-NEXT: };
 // CHECK: bool checkGuardPredicate(
 // CHECK: switch (Guard.Index) {
