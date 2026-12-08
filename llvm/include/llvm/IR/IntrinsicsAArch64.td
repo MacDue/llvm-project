@@ -1119,41 +1119,41 @@ def llvm_nxv8bf16_ty : LLVMType<nxv8bf16>;
 def llvm_nxv4f32_ty : LLVMType<nxv4f32>;
 def llvm_nxv2f64_ty : LLVMType<nxv2f64>;
 
-// Type overloads
+// Each inner list gives the concrete types for one overload.
 defvar EmptyOverload = [[]<LLVMType>];
 
-// Integer type overloads
+// Single-type overloads.
 defvar I8_Overloads = [[llvm_nxv16i8_ty]];
 defvar I16_Overloads = [[llvm_nxv8i16_ty]];
 defvar I32_Overloads = [[llvm_nxv4i32_ty]];
 defvar I64_Overloads = [[llvm_nxv2i64_ty]];
-
-defvar I8_I16_Overloads = [[llvm_nxv16i8_ty], [llvm_nxv8i16_ty]];
-defvar I16_I32_Overloads = [[llvm_nxv4i32_ty], [llvm_nxv8i16_ty]];
-defvar I32_I64_Overloads = [[llvm_nxv2i64_ty], [llvm_nxv4i32_ty]];
-
-defvar I8_I16_I32_Overloads = [[llvm_nxv16i8_ty], [llvm_nxv4i32_ty], [llvm_nxv8i16_ty]];
-defvar I16_I32_I64_Overloads = [[llvm_nxv2i64_ty], [llvm_nxv4i32_ty], [llvm_nxv8i16_ty]];
-
-defvar I8_I16_I32_I64_Overloads = [[llvm_nxv16i8_ty], [llvm_nxv8i16_ty], [llvm_nxv4i32_ty], [llvm_nxv2i64_ty]];
-
-// Floating point type overloads
 defvar BF16_Overloads = [[llvm_nxv8bf16_ty]];
 defvar F16_Overloads = [[llvm_nxv8f16_ty]];
 defvar F32_Overloads = [[llvm_nxv4f32_ty]];
 defvar F64_Overloads = [[llvm_nxv2f64_ty]];
 
-defvar BF16_F16_Overloads = [[llvm_nxv8bf16_ty], [llvm_nxv8f16_ty]];
-defvar F16_F32_Overloads = [[llvm_nxv4f32_ty], [llvm_nxv8f16_ty]];
-defvar F32_F64_Overloads = [[llvm_nxv2f64_ty], [llvm_nxv4f32_ty]];
+defvar I8_I16_Overloads = !listconcat(I8_Overloads, I16_Overloads);
+defvar I16_I32_Overloads = !listconcat(I32_Overloads, I16_Overloads);
+defvar I32_I64_Overloads = !listconcat(I64_Overloads, I32_Overloads);
+defvar I8_I16_I32_Overloads = !listconcat(I8_Overloads, I16_I32_Overloads);
+defvar I16_I32_I64_Overloads = !listconcat(I32_I64_Overloads, I16_Overloads);
+defvar I8_I16_I32_I64_Overloads =
+  !listconcat(I8_I16_Overloads, I32_Overloads, I64_Overloads);
 
-defvar F16_F32_F64_Overloads = [[llvm_nxv8f16_ty], [llvm_nxv4f32_ty], [llvm_nxv2f64_ty]];
-defvar BF16_F16_F32_Overloads = [[llvm_nxv4f32_ty], [llvm_nxv8bf16_ty], [llvm_nxv8f16_ty]];
-defvar BF16_F16_I16_Overloads = [[llvm_nxv8bf16_ty], [llvm_nxv8f16_ty], [llvm_nxv8i16_ty]];
+defvar BF16_F16_Overloads = !listconcat(BF16_Overloads, F16_Overloads);
+defvar F16_F32_Overloads = !listconcat(F32_Overloads, F16_Overloads);
+defvar F32_F64_Overloads = !listconcat(F64_Overloads, F32_Overloads);
+defvar F16_F32_F64_Overloads =
+  !listconcat(F16_Overloads, F32_Overloads, F64_Overloads);
+defvar BF16_F16_F32_Overloads = !listconcat(F32_Overloads, BF16_F16_Overloads);
+defvar BF16_F16_I16_Overloads = !listconcat(BF16_F16_Overloads, I16_Overloads);
 
-defvar I8_I16_BF16_F16_Overloads = [[llvm_nxv16i8_ty], [llvm_nxv8bf16_ty], [llvm_nxv8f16_ty], [llvm_nxv8i16_ty]];
-defvar I32_I64_F32_F64_Overloads = [[llvm_nxv2f64_ty], [llvm_nxv2i64_ty], [llvm_nxv4f32_ty], [llvm_nxv4i32_ty]];
+defvar I8_I16_BF16_F16_Overloads =
+  !listconcat(I8_Overloads, BF16_F16_I16_Overloads);
+defvar I32_I64_F32_F64_Overloads =
+  !listconcat(F64_Overloads, I64_Overloads, F32_Overloads, I32_Overloads);
 
+// Two-type floating-point overloads.
 defvar F64F64_OverloadPair = [[llvm_nxv2f64_ty, llvm_nxv2f64_ty]];
 defvar F32F32_OverloadPair = [[llvm_nxv4f32_ty, llvm_nxv4f32_ty]];
 defvar F32BF16_OverloadPair = [[llvm_nxv4f32_ty, llvm_nxv8bf16_ty]];
@@ -1161,70 +1161,52 @@ defvar F32F16_OverloadPair = [[llvm_nxv4f32_ty, llvm_nxv8f16_ty]];
 defvar BF16BF16_OverloadPair = [[llvm_nxv8bf16_ty, llvm_nxv8bf16_ty]];
 defvar F16F16_OverloadPair = [[llvm_nxv8f16_ty, llvm_nxv8f16_ty]];
 
-defvar UnpackedIntegerDataVectorTypes = [
+def llvm_nxv2p0_ty : LLVMVectorOfPointers<IIT_V2, 1, llvm_ptr_ty>;
+
+defvar PackedDataVectorTypes = [
+  llvm_nxv16i8_ty, llvm_nxv2i64_ty, llvm_nxv4i32_ty, llvm_nxv8i16_ty,
+  llvm_nxv8f16_ty, llvm_nxv8bf16_ty, llvm_nxv4f32_ty, llvm_nxv2f64_ty,
+  llvm_nxv2p0_ty
+];
+// Memory operations can also use unpacked integer vectors.
+defvar DataVectorTypes = !listconcat(PackedDataVectorTypes, [
   LLVMType<nxv2i8>, LLVMType<nxv4i8>, LLVMType<nxv8i8>,
-  LLVMType<nxv2i16>, LLVMType<nxv4i16>,
-  LLVMType<nxv2i32>
+  LLVMType<nxv2i16>, LLVMType<nxv4i16>, LLVMType<nxv2i32>
+]);
+defvar PredicateVectorTypes = [
+  llvm_nxv16i1_ty, llvm_nxv8i1_ty, llvm_nxv4i1_ty, llvm_nxv2i1_ty
 ];
-
-defvar PackedIntegerVectorTypes = [
-  llvm_nxv16i8_ty, llvm_nxv2i64_ty, llvm_nxv4i32_ty, llvm_nxv8i16_ty
-];
-
-defvar PackedFPVectorTypes = [
-  llvm_nxv8f16_ty, llvm_nxv8bf16_ty, llvm_nxv4f32_ty, llvm_nxv2f64_ty
-];
-
-defvar PackedDataVectorTypes = !listconcat(PackedIntegerVectorTypes, PackedFPVectorTypes);
 
 defvar AllPackedData_Overloads = !foreach(T, PackedDataVectorTypes, [T]);
+defvar Predicate_Overloads = !foreach(T, PredicateVectorTypes, [T]);
 
-// Predicate type overloads
-defvar Predicate_Overloads = [
-  [llvm_nxv16i1_ty],
-  [llvm_nxv8i1_ty],
-  [llvm_nxv4i1_ty],
-  [llvm_nxv2i1_ty]
-];
+// Form overloads by pairing every type in the first list with every type in the
+// second list.
+class SVEOverloadPairs<list<LLVMTypeEncoding> first,
+                       list<LLVMTypeEncoding> second> {
+  list<list<LLVMTypeEncoding>> Pairs =
+    !listflatten(!foreach(B, second,
+                          !foreach(A, first, [A, B]<LLVMTypeEncoding>)));
+}
 
-// Pointer related
+// Memory overloads with a scalar pointer.
 defvar PTR_Overloads = [[llvm_ptr_ty]];
-
-defvar F64PTR_I64PTR_OverloadPair = [
-  [llvm_nxv2f64_ty, llvm_ptr_ty],
-  [llvm_nxv2i64_ty, llvm_ptr_ty],
-];
-
-defvar F32PTR_I32PTR_OverloadPair = [
-  [llvm_nxv4f32_ty, llvm_ptr_ty],
-  [llvm_nxv4i32_ty, llvm_ptr_ty],
-];
-
-defvar PredicatePTR_OverloadPairs = [
-  [llvm_nxv16i1_ty, llvm_ptr_ty],
-  [llvm_nxv8i1_ty, llvm_ptr_ty],
-  [llvm_nxv4i1_ty, llvm_ptr_ty],
-  [llvm_nxv2i1_ty, llvm_ptr_ty],
-];
-
+defvar F64PTR_I64PTR_OverloadPair =
+  SVEOverloadPairs<[llvm_nxv2f64_ty, llvm_nxv2i64_ty], [llvm_ptr_ty]>.Pairs;
+defvar F32PTR_I32PTR_OverloadPair =
+  SVEOverloadPairs<[llvm_nxv4f32_ty, llvm_nxv4i32_ty], [llvm_ptr_ty]>.Pairs;
+defvar PredicatePTR_OverloadPairs =
+  SVEOverloadPairs<PredicateVectorTypes, [llvm_ptr_ty]>.Pairs;
 defvar DataPTR_OverloadPairs =
-  !foreach(T, !listconcat(PackedDataVectorTypes, UnpackedIntegerDataVectorTypes), [T, llvm_ptr_ty]);
-
+  SVEOverloadPairs<DataVectorTypes, [llvm_ptr_ty]>.Pairs;
 defvar PackedDataPTR_OverloadPairs =
-  !foreach(T, PackedDataVectorTypes, [T, llvm_ptr_ty]);
+  SVEOverloadPairs<PackedDataVectorTypes, [llvm_ptr_ty]>.Pairs;
 
-def llvm_nxv2p0_ty : LLVMVectorOfPointers<IIT_V2, 1, llvm_ptr_ty>;
-defvar PackedStoreOverloadPairs = !listconcat(
-  !foreach(T, PackedDataVectorTypes, [T, llvm_ptr_ty]<LLVMTypeEncoding>),
-  [[llvm_nxv2p0_ty, llvm_ptr_ty]<LLVMTypeEncoding>]);
-
-defvar PackedDataI64_OverloadPairs =
-  !foreach(T, PackedDataVectorTypes, [T, llvm_nxv2i64_ty]);
-
-defvar DataI32_DataI64_OverloadPairs =
-  !listconcat(
-    !foreach(T, !listconcat(PackedDataVectorTypes, UnpackedIntegerDataVectorTypes), [T, llvm_nxv4i32_ty]),
-    !foreach(T, !listconcat(PackedDataVectorTypes, UnpackedIntegerDataVectorTypes), [T, llvm_nxv2i64_ty]));
+// Gather/scatter overloads for a vector base and scalar offset.
+defvar PackedDataAndI64BaseOverloads =
+  SVEOverloadPairs<PackedDataVectorTypes, [llvm_nxv2i64_ty]>.Pairs;
+defvar DataAndBaseVectorOverloads =
+  SVEOverloadPairs<DataVectorTypes, [llvm_nxv4i32_ty, llvm_nxv2i64_ty]>.Pairs;
 
 let TargetPrefix = "aarch64" in {  // All intrinsics start with "llvm.aarch64.".
 
@@ -1924,7 +1906,7 @@ let TargetGuards = [Variant<"sve", "sme", DataPTR_OverloadPairs>] in {
   def int_aarch64_sve_st1  : Guarded_AdvSIMD_1Vec_PredStore_Intrinsic;
 }
 
-let TargetGuards = [Variant<"sve", "sme", PackedStoreOverloadPairs>] in {
+let TargetGuards = [Variant<"sve", "sme", PackedDataPTR_OverloadPairs>] in {
   def int_aarch64_sve_stnt1 : Guarded_AdvSIMD_1Vec_PredStore_Intrinsic;
 
   def int_aarch64_sve_st2  : Guarded_AdvSIMD_2Vec_PredStore_Intrinsic;
@@ -2745,11 +2727,11 @@ def int_aarch64_sve_ld1q_gather_vector_offset : Guarded_AdvSIMD_GatherLoadQ_SV_I
 // Gather loads: vector base + scalar offset
 //
 
-let TargetGuards = [NonStreamingVariant<"sve", DataI32_DataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve", DataAndBaseVectorOverloads>] in
 def int_aarch64_sve_ld1_gather_scalar_offset : Guarded_AdvSIMD_GatherLoad_VS_Intrinsic;
 
 // 128-bit loads, unscaled offsets
-let TargetGuards = [NonStreamingVariant<"sve2p1", PackedDataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve2p1", PackedDataAndI64BaseOverloads>] in
 def int_aarch64_sve_ld1q_gather_scalar_offset : Guarded_AdvSIMD_GatherLoadQ_VS_Intrinsic;
 
 //
@@ -2780,7 +2762,7 @@ let TargetGuards = [NonStreamingVariant<"sve", DataPTR_OverloadPairs>] in {
 // First-faulting gather loads: vector base + scalar offset
 //
 
-let TargetGuards = [NonStreamingVariant<"sve", DataI32_DataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve", DataAndBaseVectorOverloads>] in
 def int_aarch64_sve_ldff1_gather_scalar_offset : Guarded_AdvSIMD_GatherLoad_VS_WriteFFR_Intrinsic;
 
 //
@@ -2803,7 +2785,7 @@ def int_aarch64_sve_ldnt1_gather_uxtw : Guarded_AdvSIMD_GatherLoad_SV_32b_Offset
 // Non-temporal gather loads: vector base + scalar offset
 //
 
-let TargetGuards = [NonStreamingVariant<"sve2", DataI32_DataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve2", DataAndBaseVectorOverloads>] in
 def int_aarch64_sve_ldnt1_gather_scalar_offset  : Guarded_AdvSIMD_GatherLoad_VS_Intrinsic;
 
 //
@@ -2847,11 +2829,11 @@ def int_aarch64_sve_st1q_scatter_vector_offset : Guarded_AdvSIMD_ScatterStoreQ_S
 // Scatter stores: vector base + scalar offset
 //
 
-let TargetGuards = [NonStreamingVariant<"sve", DataI32_DataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve", DataAndBaseVectorOverloads>] in
 def int_aarch64_sve_st1_scatter_scalar_offset : Guarded_AdvSIMD_ScatterStore_VS_Intrinsic;
 
 // 128-bit stores, unscaled offsets
-let TargetGuards = [NonStreamingVariant<"sve2p1", PackedDataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve2p1", PackedDataAndI64BaseOverloads>] in
 def int_aarch64_sve_st1q_scatter_scalar_offset : Guarded_AdvSIMD_ScatterStoreQ_VS_Intrinsic;
 
 //
@@ -2875,7 +2857,7 @@ def int_aarch64_sve_stnt1_scatter_uxtw : Guarded_AdvSIMD_ScatterStore_SV_32b_Off
 // Non-temporal scatter stores: vector base + scalar offset
 //
 
-let TargetGuards = [NonStreamingVariant<"sve2", DataI32_DataI64_OverloadPairs>] in
+let TargetGuards = [NonStreamingVariant<"sve2", DataAndBaseVectorOverloads>] in
 def int_aarch64_sve_stnt1_scatter_scalar_offset  : Guarded_AdvSIMD_ScatterStore_VS_Intrinsic;
 
 //
