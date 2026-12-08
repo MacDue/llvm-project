@@ -78,7 +78,7 @@ TEST(IntrinsicFeatureEmitterTest, SingleGuard) {
   const IntrinsicFeatureGuard &UntypedGuard = Info.getGuard(Untyped[0], 0);
   EXPECT_EQ(UntypedGuard.FirstClause, 0u);
   EXPECT_EQ(UntypedGuard.NumClauses, 1u);
-  EXPECT_STREQ(UntypedGuard.Expression, "example");
+  EXPECT_EQ(Info.getGuardExpression(UntypedGuard), "example");
   ArrayRef<FeatureBitset> Alternatives = Info.getAlternatives(UntypedGuard);
   ASSERT_EQ(Alternatives.size(), 1u);
   EXPECT_EQ(Alternatives[0], FeatureBitset{TestTarget::FeatureExample});
@@ -105,8 +105,8 @@ TEST(IntrinsicFeatureEmitterTest, MultipleGuards) {
 
   const IntrinsicFeatureGuard &First = Info.getGuard(Variants[0], 0);
   const IntrinsicFeatureGuard &Second = Info.getGuard(Variants[0], 1);
-  EXPECT_STREQ(First.Expression, "example");
-  EXPECT_STREQ(Second.Expression, "other");
+  EXPECT_EQ(Info.getGuardExpression(First), "example");
+  EXPECT_EQ(Info.getGuardExpression(Second), "other");
   EXPECT_NE(&First, &Second);
 
   ArrayRef<FeatureBitset> FirstAlternatives = Info.getAlternatives(First);
@@ -150,8 +150,8 @@ TEST(IntrinsicFeatureEmitterTest, TypeSpecificGuards) {
   const IntrinsicFeatureGuard &I32Second = Info.getGuard(Variants[0], 1);
   const IntrinsicFeatureGuard &I64First = Info.getGuard(Variants[1], 0);
   const IntrinsicFeatureGuard &I64Second = Info.getGuard(Variants[1], 1);
-  EXPECT_STREQ(I32First.Expression, "example");
-  EXPECT_STREQ(I32Second.Expression, "other");
+  EXPECT_EQ(Info.getGuardExpression(I32First), "example");
+  EXPECT_EQ(Info.getGuardExpression(I32Second), "other");
   EXPECT_EQ(&I32First, &I64Second);
   EXPECT_NE(&I32Second, &I64First);
   EXPECT_EQ(I32First.Index, I32Second.Index);
@@ -172,8 +172,8 @@ class SignatureTestInfo final : public GuardedIntrinsicInfo {
   static constexpr FeatureBitset ImpliedFeatures[] = {{}};
   static constexpr unsigned char Types[] = {4, 5}; // IIT_I32, IIT_I64
   static constexpr unsigned GuardIndices[] = {0};
-  static constexpr IntrinsicFeatureGuard Guards[] = {{0, 1, "example", 0, 1}};
-  static constexpr StringTable GuardNames = "\0conditional\0";
+  static constexpr IntrinsicFeatureGuard Guards[] = {{0, 1, 1, 0, 9}};
+  static constexpr StringTable GuardStrings = "\0example\0conditional\0";
   static constexpr IntrinsicFeatureVariant Variants[] = {
       {0, 1, 0, 1}, {1, 1, 0, 1}, {0, 0, 0, 1}};
   static constexpr GuardedIntrinsicEntry Entries[] = {
@@ -182,7 +182,7 @@ class SignatureTestInfo final : public GuardedIntrinsicInfo {
 public:
   SignatureTestInfo()
       : GuardedIntrinsicInfo(Clauses, ImpliedFeatures, Types, GuardIndices,
-                             Guards, Variants, Entries, GuardNames) {}
+                             Guards, Variants, Entries, GuardStrings) {}
   StringRef getTargetName() const override { return "test"; }
 
 private:
@@ -214,7 +214,7 @@ TEST(IntrinsicFeatureEmitterTest, CheckIntrinsicSignature) {
   EXPECT_TRUE(Result.FoundSignature);
   EXPECT_FALSE(Result.Valid);
   ASSERT_NE(Result.Failed, nullptr);
-  EXPECT_STREQ(Result.Failed->Expression, "example");
+  EXPECT_EQ(Info.getGuardExpression(*Result.Failed), "example");
   EXPECT_EQ(Info.getGuardName(*Result.Failed), "conditional");
 
   ST.setFeatureBits({TestTarget::FeatureExample});

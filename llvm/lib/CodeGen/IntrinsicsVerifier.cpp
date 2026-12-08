@@ -65,7 +65,7 @@ public:
       else if (!Result.Failed || !Result.Failed->NumClauses)
         Message += "is unavailable";
       else
-        Message += "requires " + std::string(Result.Failed->Expression);
+        Message += "requires " + Info->getGuardExpression(*Result.Failed).str();
       if (Result.Failed) {
         StringRef GuardName = Info->getGuardName(*Result.Failed);
         if (!GuardName.empty())

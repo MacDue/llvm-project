@@ -30,17 +30,19 @@
 // CHECK-NEXT:   {TestTarget::FeatureOther},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
-// CHECK: static constexpr char TestTargetIntrinsicGuardNamesStorage[] =
+// CHECK: static constexpr char TestTargetIntrinsicGuardStringsStorage[] =
 // CHECK-NEXT:   "\0"
+// CHECK-NEXT:   "example\0"
+// CHECK-NEXT:   "other\0"
 // CHECK-NEXT:   "conditional\0"
 // CHECK-NEXT:   ;
 // CHECK: static constexpr llvm::StringTable
-// CHECK-NEXT: TestTargetIntrinsicGuardNames = TestTargetIntrinsicGuardNamesStorage;
+// CHECK-NEXT: TestTargetIntrinsicGuardStrings = TestTargetIntrinsicGuardStringsStorage;
 // CHECK-EMPTY:
 // CHECK: static constexpr IntrinsicFeatureGuard TestTargetIntrinsicFeatureGuards[] = {
-// CHECK-NEXT:   {0, 1, "example", 0, 0},
-// CHECK-NEXT:   {1, 1, "other", 1, 1},
-// CHECK-NEXT:   {1, 1, "other", 0, 1},
+// CHECK-NEXT:   {0, 1, 1, 0, 0},
+// CHECK-NEXT:   {1, 1, 9, 1, 15},
+// CHECK-NEXT:   {1, 1, 9, 0, 15},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK:      static constexpr IntrinsicFeatureVariant TestTargetIntrinsicVariants[] = {
@@ -77,7 +79,7 @@
 // CHECK-NEXT:   TestTargetGuardedIntrinsicInfo()
 // CHECK-NEXT:       : GuardedIntrinsicInfo(TestTargetIntrinsicFeatureClauses, TestTargetIntrinsicImpliedFeatureBits, TestTargetIntrinsicOverloadTypeEncodings,
 // CHECK-NEXT:             TestTargetIntrinsicGuardIndices, TestTargetIntrinsicFeatureGuards,
-// CHECK-NEXT:             TestTargetIntrinsicVariants, TestTargetIntrinsicEntries, TestTargetIntrinsicGuardNames) {}
+// CHECK-NEXT:             TestTargetIntrinsicVariants, TestTargetIntrinsicEntries, TestTargetIntrinsicGuardStrings) {}
 // CHECK-NEXT:   StringRef getTargetName() const override { return "TestTarget"; }
 // CHECK-NEXT: };
 // CHECK-EMPTY:

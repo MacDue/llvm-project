@@ -88,9 +88,9 @@ parseImpliedFeatures(StringRef FeatureString,
 }
 
 struct GuardEntry {
-  StringRef Expression;
   FeatureGuardAlternatives Clauses;
   unsigned CheckIndex;
+  unsigned ExpressionOffset;
   unsigned NameOffset;
 };
 
@@ -162,7 +162,7 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
   SequenceToOffsetTable<FeatureGuardAlternatives> ClauseTable(std::nullopt);
   SequenceToOffsetTable<std::vector<unsigned char>> TypeTable(std::nullopt);
   SequenceToOffsetTable<std::vector<unsigned>> GuardIndexTable(std::nullopt);
-  StringToOffsetTable GuardNames;
+  StringToOffsetTable GuardStrings;
   UniqueVector<GuardCheck> Checks;
   std::map<GuardKey, unsigned> GuardIndices;
   std::vector<GuardEntry> Guards;
@@ -181,8 +181,9 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
       // The predicate switch and the implied-feature table share this index.
       unsigned CheckIndex =
           Checks.insert({Predicate, std::move(ImpliedFeatures)}) - 1;
-      Guards.push_back({Expression, std::move(Clauses), CheckIndex,
-                        GuardNames.GetOrAddStringOffset(Name)});
+      Guards.push_back({std::move(Clauses), CheckIndex,
+                        GuardStrings.GetOrAddStringOffset(Expression),
+                        GuardStrings.GetOrAddStringOffset(Name)});
     }
     return It->second;
   };
@@ -250,13 +251,13 @@ static void emitIntrinsicFeatureChecks(const RecordKeeper &Records,
     OS << "  {},\n";
   OS << "};\n";
 
-  GuardNames.EmitStringTableDef(OS, Namespace + "IntrinsicGuardNames");
+  GuardStrings.EmitStringTableDef(OS, Namespace + "IntrinsicGuardStrings");
 
   OS << "\nstatic constexpr IntrinsicFeatureGuard " << Namespace
      << "IntrinsicFeatureGuards[] = {\n";
   for (const GuardEntry &Guard : Guards)
     OS << "  {" << ClauseTable.get(Guard.Clauses) << ", "
-       << Guard.Clauses.size() << ", \"" << Guard.Expression << "\", "
+       << Guard.Clauses.size() << ", " << Guard.ExpressionOffset << ", "
        << Guard.CheckIndex << ", " << Guard.NameOffset << "},\n";
   OS << "};\n\n";
 
@@ -306,7 +307,7 @@ public:
   {0}GuardedIntrinsicInfo()
       : GuardedIntrinsicInfo({0}IntrinsicFeatureClauses, {0}IntrinsicImpliedFeatureBits, {0}IntrinsicOverloadTypeEncodings,
             {0}IntrinsicGuardIndices, {0}IntrinsicFeatureGuards,
-            {0}IntrinsicVariants, {0}IntrinsicEntries, {0}IntrinsicGuardNames) {{}
+            {0}IntrinsicVariants, {0}IntrinsicEntries, {0}IntrinsicGuardStrings) {{}
   StringRef getTargetName() const override {{ return "{0}"; }
 };
 

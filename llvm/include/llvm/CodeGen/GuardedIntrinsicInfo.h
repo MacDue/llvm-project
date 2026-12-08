@@ -30,7 +30,7 @@ struct IntrinsicFeatureGuard {
   // Number of alternative feature clauses.
   unsigned NumClauses;
   // Original feature expression, retained for diagnostics.
-  const char *Expression;
+  StringTable::Offset ExpressionOffset;
   // Index of the shared predicate and implied feature bits.
   unsigned Index;
   StringTable::Offset NameOffset;
@@ -72,10 +72,10 @@ public:
                        ArrayRef<IntrinsicFeatureGuard> Guards,
                        ArrayRef<IntrinsicFeatureVariant> Variants,
                        ArrayRef<GuardedIntrinsicEntry> Entries,
-                       StringTable GuardNames)
+                       StringTable GuardStrings)
       : Clauses(Clauses), ImpliedFeatureBits(ImpliedFeatureBits),
         OverloadTypeEncodings(OverloadTypeEncodings),
-        GuardIndices(GuardIndices), Guards(Guards), GuardNames(GuardNames) {
+        GuardIndices(GuardIndices), Guards(Guards), GuardStrings(GuardStrings) {
     VariantsByID.reserve(Entries.size());
     for (const GuardedIntrinsicEntry &Entry : Entries)
       VariantsByID.try_emplace(
@@ -109,7 +109,11 @@ public:
   }
 
   StringRef getGuardName(const IntrinsicFeatureGuard &Guard) const {
-    return GuardNames[Guard.NameOffset];
+    return GuardStrings[Guard.NameOffset];
+  }
+
+  StringRef getGuardExpression(const IntrinsicFeatureGuard &Guard) const {
+    return GuardStrings[Guard.ExpressionOffset];
   }
 
   const FeatureBitset &
@@ -149,7 +153,7 @@ private:
   ArrayRef<unsigned char> OverloadTypeEncodings;
   ArrayRef<unsigned> GuardIndices;
   ArrayRef<IntrinsicFeatureGuard> Guards;
-  StringTable GuardNames;
+  StringTable GuardStrings;
   VariantMap VariantsByID;
 };
 

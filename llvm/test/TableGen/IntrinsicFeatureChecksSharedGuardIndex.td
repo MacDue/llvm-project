@@ -17,10 +17,10 @@
 // CHECK-NEXT:   {TestTarget::FeatureOther},
 // CHECK-NEXT: };
 // CHECK: static constexpr IntrinsicFeatureGuard TestTargetIntrinsicFeatureGuards[] = {
-// CHECK-NEXT:   {0, 1, "example", 0, 0},
-// CHECK-NEXT:   {0, 1, "example", 0, 1},
-// CHECK-NEXT:   {0, 1, "example", 1, 0},
-// CHECK-NEXT:   {0, 1, "example", 2, 0},
+// CHECK-NEXT:   {0, 1, 1, 0, 0},
+// CHECK-NEXT:   {0, 1, 1, 0, 9},
+// CHECK-NEXT:   {0, 1, 1, 1, 0},
+// CHECK-NEXT:   {0, 1, 1, 2, 0},
 // CHECK-NEXT: };
 // CHECK: bool checkGuardPredicate(
 // CHECK: switch (Guard.Index) {
