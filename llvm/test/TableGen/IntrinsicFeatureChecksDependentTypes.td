@@ -2,13 +2,26 @@
 // RUN:   -intrinsic-feature-prefix=test -intrinsic-feature-namespace=TestTarget \
 // RUN:   -I %p/../../include %s | FileCheck %s
 
-// Check that only the overload types are stored for each intrinsic. The
-// v4i32 overload is shared by two variants.
-// CHECK: 10, 7, // int_test_dependent_float
-// CHECK-NEXT: 10, 35, 7, // int_test_dependent_scalable
-// CHECK-NEXT: 4, // int_test_dependent_scalar
-// CHECK-NEXT: 9, 5, 10, 4, // int_test_dependent_second_overload
-// CHECK-NEXT: 10, 4, // int_test_dependent_vector
+// The v4i32 encoding is shared by the single and two-type overloads.
+// CHECK: static constexpr unsigned char TestTargetIntrinsicOverloadTypeEncodings[] = {
+// CHECK-NEXT:   /* 0 */ 9, 5, 10, 4,
+// CHECK-NEXT:   /* 4 */ 10, 7,
+// CHECK-NEXT:   /* 6 */ 10, 35, 7,
+// CHECK-NEXT: };
+// CHECK: static constexpr IntrinsicFeatureVariant TestTargetIntrinsicVariants[] = {
+// CHECK-NEXT:   /* 0 */ {0, 4, 0, 1},
+// CHECK-NEXT:   /* 1 */ {2, 2, 0, 1},
+// CHECK-NEXT:   /* 2 */ {3, 1, 0, 1},
+// CHECK-NEXT:   /* 3 */ {4, 2, 0, 1},
+// CHECK-NEXT:   /* 4 */ {6, 3, 0, 1},
+// CHECK-NEXT: };
+// CHECK: static constexpr GuardedIntrinsicEntry TestTargetIntrinsicEntries[] = {
+// CHECK-NEXT:   {Intrinsic::test_dependent_float, 3, 1},
+// CHECK-NEXT:   {Intrinsic::test_dependent_scalable, 4, 1},
+// CHECK-NEXT:   {Intrinsic::test_dependent_scalar, 2, 1},
+// CHECK-NEXT:   {Intrinsic::test_dependent_second_overload, 0, 1},
+// CHECK-NEXT:   {Intrinsic::test_dependent_vector, 1, 1},
+// CHECK-NEXT: };
 
 include "llvm/IR/Intrinsics.td"
 include "llvm/Target/TargetSubtarget.td"

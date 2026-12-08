@@ -9,27 +9,20 @@
 // CHECK-NEXT: namespace llvm {
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr FeatureBitset TestTargetIntrinsicFeatureClauses[] = {
-// CHECK-NEXT:   {TestTarget::FeatureExample},
-// CHECK-NEXT:   {TestTarget::FeatureOther},
-// CHECK-NEXT:   {TestTarget::FeatureOther},
+// CHECK-NEXT:   /* 0 */ {TestTarget::FeatureExample},
+// CHECK-NEXT:   /* 1 */ {TestTarget::FeatureOther},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr unsigned char TestTargetIntrinsicOverloadTypeEncodings[] = {
-// CHECK-NEXT:   // int_test_one_guard
-// CHECK-NEXT:   // int_test_two_guards
-// CHECK-NEXT:   4, // int_test_type_specific_guards
-// CHECK-NEXT:   5, // int_test_type_specific_guards
-// CHECK-NEXT:   // int_test_typed
-// CHECK-NEXT:   9, 35, 24, 3, 24, 3, // int_test_z_pointer_overloads
+// CHECK-NEXT:   /* 0 */ 9, 35, 24, 3, 24, 3,
+// CHECK-NEXT:   /* 6 */ 4,
+// CHECK-NEXT:   /* 7 */ 5,
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr unsigned TestTargetIntrinsicGuardIndices[] = {
-// CHECK-NEXT:   0, // int_test_one_guard
-// CHECK-NEXT:   0, 1, // int_test_two_guards
-// CHECK-NEXT:   0, 2, // int_test_type_specific_guards
-// CHECK-NEXT:   1, 0, // int_test_type_specific_guards
-// CHECK-NEXT:   0, // int_test_typed
-// CHECK-NEXT:   0, // int_test_z_pointer_overloads
+// CHECK-NEXT:   /* 0 */ 1, 0,
+// CHECK-NEXT:   /* 2 */ 0, 1,
+// CHECK-NEXT:   /* 4 */ 0, 2,
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr FeatureBitset TestTargetIntrinsicImpliedFeatureBits[] = {
@@ -47,24 +40,22 @@
 // CHECK: static constexpr IntrinsicFeatureGuard TestTargetIntrinsicFeatureGuards[] = {
 // CHECK-NEXT:   {0, 1, "example", 0, 0},
 // CHECK-NEXT:   {1, 1, "other", 1, 1},
-// CHECK-NEXT:   {2, 1, "other", 0, 1},
+// CHECK-NEXT:   {1, 1, "other", 0, 1},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK:      static constexpr IntrinsicFeatureVariant TestTargetIntrinsicVariants[] = {
-// CHECK-NEXT:   {0, 0, 0, 1}, // int_test_one_guard
-// CHECK-NEXT:   {0, 0, 1, 2}, // int_test_two_guards
-// CHECK-NEXT:   {0, 1, 3, 2}, // int_test_type_specific_guards
-// CHECK-NEXT:   {1, 1, 5, 2}, // int_test_type_specific_guards
-// CHECK-NEXT:   {2, 0, 7, 1}, // int_test_typed
-// CHECK-NEXT:   {2, 6, 8, 1}, // int_test_z_pointer_overloads
+// CHECK-NEXT:   /* 0 */ {0, 6, 1, 1},
+// CHECK-NEXT:   /* 1 */ {6, 0, 1, 1},
+// CHECK-NEXT:   /* 2 */ {6, 0, 2, 2},
+// CHECK-NEXT:   /* 3 */ {6, 1, 4, 2}, {7, 1, 0, 2},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: static constexpr GuardedIntrinsicEntry TestTargetIntrinsicEntries[] = {
-// CHECK-NEXT:   {Intrinsic::test_one_guard, 0, 1},
-// CHECK-NEXT:   {Intrinsic::test_two_guards, 1, 1},
-// CHECK-NEXT:   {Intrinsic::test_type_specific_guards, 2, 2},
-// CHECK-NEXT:   {Intrinsic::test_typed, 4, 1},
-// CHECK-NEXT:   {Intrinsic::test_z_pointer_overloads, 5, 1},
+// CHECK-NEXT:   {Intrinsic::test_one_guard, 1, 1},
+// CHECK-NEXT:   {Intrinsic::test_two_guards, 2, 1},
+// CHECK-NEXT:   {Intrinsic::test_type_specific_guards, 3, 2},
+// CHECK-NEXT:   {Intrinsic::test_typed, 1, 1},
+// CHECK-NEXT:   {Intrinsic::test_z_pointer_overloads, 0, 1},
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: class TestTargetGuardedIntrinsicInfo : public GuardedIntrinsicInfo {
