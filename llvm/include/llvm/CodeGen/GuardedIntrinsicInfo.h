@@ -19,38 +19,41 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/TargetParser/SubtargetFeature.h"
 #include <cassert>
+#include <cstdint>
 
 namespace llvm {
 
 class TargetSubtargetInfo;
 
 struct IntrinsicFeatureGuard {
-  // Offset of this guard's first alternative in the feature clause table.
-  unsigned FirstClause;
-  // Number of alternative feature clauses.
-  unsigned NumClauses;
   // Offset in string table for original feature expression, retained for
   // diagnostics.
   StringTable::Offset ExpressionOffset;
-  // Index of the shared predicate and implied feature bits.
-  unsigned Index;
   StringTable::Offset NameOffset;
+  // Offset of this guard's first alternative in the feature bitset table.
+  uint16_t FirstClause;
+  // Offset of this guard's implied features in the same table.
+  uint16_t ImpliedFeaturesOffset;
+  // Number of alternative feature clauses.
+  uint8_t NumClauses;
+  // Index of the predicate in the generated switch.
+  uint8_t PredicateIndex;
 };
 
 enum class IntrinsicGuardCheckResult { Inactive, MissingFeatures, Available };
 
 struct IntrinsicFeatureVariant {
-  unsigned FirstTypeByte;
+  uint16_t FirstTypeByte;
+  uint16_t FirstGuard;
   // Zero means the guard applies to every valid overload.
-  unsigned NumTypeBytes;
-  unsigned FirstGuard;
-  unsigned NumGuards;
+  uint8_t NumTypeBytes;
+  uint8_t NumGuards;
 };
 
 struct GuardedIntrinsicEntry {
   Intrinsic::ID ID;
-  unsigned FirstVariant;
-  unsigned NumVariants;
+  uint16_t FirstVariant;
+  uint8_t NumVariants;
 };
 
 /// Target intrinsic information. TableGen emits a target-specific subclass;
@@ -66,16 +69,14 @@ public:
     const IntrinsicFeatureGuard *Failed = nullptr;
   };
 
-  GuardedIntrinsicInfo(ArrayRef<FeatureBitset> Clauses,
-                       ArrayRef<FeatureBitset> ImpliedFeatureBits,
+  GuardedIntrinsicInfo(ArrayRef<FeatureBitset> FeatureBits,
                        ArrayRef<unsigned char> OverloadTypeEncodings,
-                       ArrayRef<unsigned> GuardIndices,
+                       ArrayRef<uint16_t> GuardIndices,
                        ArrayRef<IntrinsicFeatureGuard> Guards,
                        ArrayRef<IntrinsicFeatureVariant> Variants,
                        ArrayRef<GuardedIntrinsicEntry> Entries,
                        StringTable GuardStrings)
-      : Clauses(Clauses), ImpliedFeatureBits(ImpliedFeatureBits),
-        OverloadTypeEncodings(OverloadTypeEncodings),
+      : FeatureBits(FeatureBits), OverloadTypeEncodings(OverloadTypeEncodings),
         GuardIndices(GuardIndices), Guards(Guards), GuardStrings(GuardStrings) {
     VariantsByID.reserve(Entries.size());
     for (const GuardedIntrinsicEntry &Entry : Entries)
@@ -111,12 +112,12 @@ public:
 
   const FeatureBitset &
   getImpliedFeatures(const IntrinsicFeatureGuard &Guard) const {
-    return ImpliedFeatureBits[Guard.Index];
+    return FeatureBits[Guard.ImpliedFeaturesOffset];
   }
 
   ArrayRef<FeatureBitset>
   getAlternatives(const IntrinsicFeatureGuard &Guard) const {
-    return Clauses.slice(Guard.FirstClause, Guard.NumClauses);
+    return FeatureBits.slice(Guard.FirstClause, Guard.NumClauses);
   }
 
   IntrinsicGuardCheckResult checkGuard(const IntrinsicFeatureGuard &Guard,
@@ -137,10 +138,9 @@ private:
                     const TargetSubtargetInfo &STI,
                     const IntrinsicFeatureGuard *&Failed) const;
 
-  ArrayRef<FeatureBitset> Clauses;
-  ArrayRef<FeatureBitset> ImpliedFeatureBits;
+  ArrayRef<FeatureBitset> FeatureBits;
   ArrayRef<unsigned char> OverloadTypeEncodings;
-  ArrayRef<unsigned> GuardIndices;
+  ArrayRef<uint16_t> GuardIndices;
   ArrayRef<IntrinsicFeatureGuard> Guards;
   StringTable GuardStrings;
   VariantMap VariantsByID;

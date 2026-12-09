@@ -95,7 +95,6 @@ TEST(IntrinsicFeatureEmitterTest, SingleGuard) {
   EXPECT_EQ(Untyped[0].NumTypeBytes, 0u);
   EXPECT_EQ(Untyped[0].NumGuards, 1u);
   const IntrinsicFeatureGuard &UntypedGuard = Info.getGuard(Untyped[0], 0);
-  EXPECT_EQ(UntypedGuard.FirstClause, 0u);
   EXPECT_EQ(UntypedGuard.NumClauses, 1u);
   EXPECT_EQ(Info.getGuardExpression(UntypedGuard), "example");
   ArrayRef<FeatureBitset> Alternatives = Info.getAlternatives(UntypedGuard);
@@ -173,8 +172,8 @@ TEST(IntrinsicFeatureEmitterTest, TypeSpecificGuards) {
   EXPECT_EQ(Info.getGuardExpression(I32Second), "other");
   EXPECT_EQ(&I32First, &I64Second);
   EXPECT_NE(&I32Second, &I64First);
-  EXPECT_EQ(I32First.Index, I32Second.Index);
-  EXPECT_NE(I32Second.Index, I64First.Index);
+  EXPECT_EQ(I32First.PredicateIndex, I32Second.PredicateIndex);
+  EXPECT_NE(I32Second.PredicateIndex, I64First.PredicateIndex);
 
   ArrayRef<FeatureBitset> I32Alternatives = Info.getAlternatives(I32First);
   ArrayRef<FeatureBitset> I64Alternatives = Info.getAlternatives(I64First);
@@ -187,21 +186,21 @@ TEST(IntrinsicFeatureEmitterTest, TypeSpecificGuards) {
 // Exercise signature matching and the complete intrinsic check with real IR.
 // This fixture supplies variants for target-independent intrinsics.
 class SignatureTestInfo final : public GuardedIntrinsicInfo {
-  static constexpr FeatureBitset Clauses[] = {{TestTarget::FeatureExample}};
-  static constexpr FeatureBitset ImpliedFeatures[] = {{}};
+  static constexpr FeatureBitset FeatureBits[] = {{TestTarget::FeatureExample},
+                                                  {}};
   static constexpr unsigned char Types[] = {4, 5}; // IIT_I32, IIT_I64
-  static constexpr unsigned GuardIndices[] = {0};
-  static constexpr IntrinsicFeatureGuard Guards[] = {{0, 1, 1, 0, 9}};
+  static constexpr uint16_t GuardIndices[] = {0};
+  static constexpr IntrinsicFeatureGuard Guards[] = {{1, 9, 0, 1, 1, 0}};
   static constexpr StringTable GuardStrings = "\0example\0conditional\0";
   static constexpr IntrinsicFeatureVariant Variants[] = {
-      {0, 1, 0, 1}, {1, 1, 0, 1}, {0, 0, 0, 1}};
+      {0, 0, 1, 1}, {1, 0, 1, 1}, {0, 0, 0, 1}};
   static constexpr GuardedIntrinsicEntry Entries[] = {
       {Intrinsic::ctpop, 0, 2}, {Intrinsic::bitreverse, 2, 1}};
 
 public:
   SignatureTestInfo()
-      : GuardedIntrinsicInfo(Clauses, ImpliedFeatures, Types, GuardIndices,
-                             Guards, Variants, Entries, GuardStrings) {}
+      : GuardedIntrinsicInfo(FeatureBits, Types, GuardIndices, Guards, Variants,
+                             Entries, GuardStrings) {}
 
 private:
   bool checkGuardPredicate(const IntrinsicFeatureGuard &,
